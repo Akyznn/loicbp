@@ -13,6 +13,23 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Piazzolla:ital@0;1&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/lbp-shell.css">
+<style>
+/* propre à bavure : palettes d'encre, lignes d'enregistrement */
+.saverow{display:grid;grid-template-columns:1fr auto;gap:8px;margin:6px 0}
+.saverow input{grid-column:auto;width:100%;background:rgba(255,255,255,.8);border:1px solid rgba(15,15,15,.15);border-radius:4px;padding:.45em .7em;font-size:15px}
+.saverow input:focus{border-color:var(--blue);outline:none}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.pal{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
+.chip{position:relative;width:28px;height:28px;border-radius:50%;border:0;padding:0;background:var(--c);box-shadow:0 0 0 1px var(--line);transition:transform .2s var(--ease-out)}
+.chip:hover{transform:scale(1.12)}
+.chip[aria-pressed=true]{box-shadow:0 0 0 2px #fdfdfd,0 0 0 3.5px var(--blue)}
+.chip .x{position:absolute;top:-6px;right:-6px;width:16px;height:16px;border-radius:50%;background:var(--blue);color:#fff;
+  font:700 11px/16px var(--allo);text-align:center;opacity:0;transition:opacity .15s}
+.chip:hover .x,.pal.edit .chip .x{opacity:1}
+.chip.add{background:var(--check-a);color:var(--blue);box-shadow:inset 0 0 0 1.5px var(--blue);font:700 16px/28px var(--allo)}
+.sublab{font-size:13px;font-style:italic;opacity:.6;margin-top:6px}
+@media (hover:none){.chip .x{opacity:1}}
+</style>
 </head>
 <body>
 <img id="cursor" src="/assets/curseur-main.png" onload="document.documentElement.classList.add('cc')" onerror="this.remove()" alt="" width="32" height="30" aria-hidden="true">
@@ -62,11 +79,21 @@
   <section class="grp">
     <h2>Préréglages</h2>
     <div class="ctl wide"><select id="preset" aria-label="Préréglage"><option value="">Choisir un rendu…</option></select></div>
+    <div class="saverow">
+      <input type="text" id="presetName" placeholder="nom de mon rendu" maxlength="40" aria-label="Nom du rendu à enregistrer">
+      <button class="btn" id="btnSavePreset">enregistrer</button>
+    </div>
+    <div class="btnrow"><button class="btn ghost" id="btnDelPreset" hidden>supprimer ce rendu</button></div>
     <div class="seedrow">
       <input type="number" id="seed" value="1" min="1" max="99999" aria-label="Graine">
       <button class="btn ghost" id="btnSeed">Nouvelle graine</button>
     </div>
-    <p class="hint">Même graine et mêmes réglages donnent le même rendu. Le dé bleu d'un groupe ne randomise que lui.</p>
+    <p class="hint">Même graine et mêmes réglages donnent le même rendu. Le dé bleu d'un groupe ne randomise que lui. Vos rendus, encres et textures restent dans ce navigateur.</p>
+    <div class="btnrow">
+      <button class="btn ghost" id="btnBackup">sauvegarder (.json)</button>
+      <button class="btn ghost" id="btnRestore">restaurer</button>
+      <input type="file" id="restoreFile" accept=".json,application/json" hidden>
+    </div>
   </section>
 
   <div id="dyn"></div>
@@ -81,8 +108,27 @@
       <label class="sw" id="inkSw"><input type="color" id="ink" value="#0f0f0f"> Encre</label>
       <label class="sw"><input type="color" id="paper" value="#f4f1ea"> Papier</label>
     </div>
-    <div class="ctl inline"><input type="checkbox" id="paperTex" checked><label for="paperTex">Texture de papier</label></div>
+    <p class="sublab">mes encres : un clic pour l'appliquer, + pour garder l'encre actuelle</p>
+    <div class="pal" id="inkPal"></div>
     <div class="ctl inline"><input type="checkbox" id="transp"><label for="transp">Fond transparent</label></div>
+  </section>
+
+  <section class="grp">
+    <h2>Texture</h2>
+    <div class="ctl wide"><label for="texSel">Texture</label>
+      <select id="texSel"><option value="none">aucune</option><option value="paper" selected>papier (générée)</option></select></div>
+    <div class="btnrow">
+      <button class="btn ghost" id="btnTexAdd">importer une texture</button>
+      <button class="btn ghost" id="btnTexDel" hidden>supprimer</button>
+      <input type="file" id="texFile" accept="image/*" hidden>
+    </div>
+    <div class="ctl"><label for="texPaper">Sur le papier</label><span class="val" id="texPaperV">0.60</span>
+      <input type="range" id="texPaper" min="0" max="1" step="0.01" value="0.6"></div>
+    <div class="ctl"><label for="texInk">Dans l'encre</label><span class="val" id="texInkV">0.20</span>
+      <input type="range" id="texInk" min="0" max="1" step="0.01" value="0.2"></div>
+    <div class="ctl" id="texScaleRow" hidden><label for="texScale">Échelle</label><span class="val" id="texScaleV">1.00</span>
+      <input type="range" id="texScale" min="0.2" max="3" step="0.05" value="1"></div>
+    <p class="hint">Une photo de papier, de carton, de béton… Les zones claires de la texture éclaircissent le papier et creusent l'encre. Avec fond transparent, seule l'encre est texturée.</p>
   </section>
 
   <section class="grp" id="gifGrp" hidden>
@@ -172,9 +218,10 @@ const GROUPS = [
     {id:"dsize",  label:"Taille des lacunes",   min:.5,   max:12,  step:.5,  val:2,    rnd:[1,5], dec:1},
   ]},
   { name:"Éclaboussures", items:[
-    {id:"splat",  label:"Nombre",               min:0,    max:300, step:1,   val:0,    rnd:[0,80]},
+    {id:"splat",  label:"Nombre",               min:0,    max:1500,step:1,   val:0,    rnd:[0,80]},
     {id:"ssize",  label:"Taille",               min:.3,   max:10,  step:.1,  val:2,    rnd:[.5,4], dec:1},
     {id:"sdist",  label:"Portée",               min:2,    max:80,  step:1,   val:20,   rnd:[8,40]},
+    {id:"mist",   label:"Brume (pulvérisation)", min:0,   max:1,   step:.01, val:0,    rnd:[0,.15], dec:2},
   ]},
 ];
 const ITEMS = GROUPS.flatMap(g => g.items);
@@ -186,6 +233,12 @@ const PRESETS = {
   "Tampon encreur":    {diff:2,spread:-.03,irr:.8,nscale:10,soft:.03,rough:2,rscale:3,fib:0,dens:.85,mot:.7,mscale:25,pool:.3,poolr:3,grain:.55,gsize:1.5,drop:.5,dsize:4,splat:0},
   "Letterpress":       {diff:1,spread:.03,irr:.3,nscale:6,soft:.02,rough:.8,rscale:2,fib:0,dens:.88,mot:.5,mscale:15,pool:.7,poolr:2.5,grain:.3,gsize:1,drop:.2,dsize:1.5,splat:0},
   "Photocopie usée":   {diff:1,spread:.05,irr:.5,nscale:3,soft:.01,rough:1.5,rscale:1.5,fib:0,dens:1,mot:.1,mscale:30,pool:0,grain:.2,gsize:.8,drop:.15,dsize:1,splat:60,ssize:1.2,sdist:30},
+  "Bombe de peinture": {diff:3,spread:.05,irr:.35,nscale:8,soft:.09,rough:1.2,rscale:3,fib:0,dens:.95,mot:.25,mscale:50,pool:0,grain:.2,gsize:.8,drop:.05,dsize:1,splat:700,ssize:.45,sdist:14,mist:.45},
+  "Pochoir à la bombe": {diff:1,spread:.01,irr:.25,nscale:6,soft:.015,rough:.6,rscale:2,fib:0,dens:.93,mot:.45,mscale:70,pool:.15,poolr:2,grain:.3,gsize:.7,drop:.08,dsize:1,splat:400,ssize:.35,sdist:9,mist:.4},
+  "Aquarelle":          {diff:6,spread:.16,irr:.55,nscale:22,soft:.07,rough:2.5,rscale:8,fib:.2,flen:12,faniso:3,dens:.55,mot:.6,mscale:35,pool:.85,poolr:6,grain:.08,gsize:1.5,drop:0,splat:0,mist:0},
+  "Linogravure":        {diff:1,spread:.02,irr:.35,nscale:5,soft:.015,rough:1.5,rscale:2.5,fib:0,dens:1,mot:.3,mscale:35,pool:.2,poolr:2,grain:.2,gsize:1.2,drop:.3,dsize:6,splat:0,mist:0},
+  "Marqueur à sec":     {diff:.5,spread:-.02,irr:.5,nscale:4,soft:.02,rough:1,rscale:1.5,fib:.15,flen:6,faniso:8,fang:0,dens:.9,mot:.55,mscale:12,pool:.25,poolr:1.5,grain:.65,gsize:2.2,drop:.55,dsize:2.5,splat:0,mist:0},
+  "Craie":              {diff:.5,spread:.03,irr:.6,nscale:3,soft:.02,rough:2.5,rscale:1.2,fib:0,dens:.9,mot:.2,mscale:20,pool:0,grain:.85,gsize:.6,drop:.7,dsize:1,splat:30,ssize:.4,sdist:6,mist:0},
   "Net (aucun effet)": {diff:0,spread:0,irr:0,soft:.01,rough:0,fib:0,dens:1,mot:0,pool:0,grain:0,drop:0,splat:0},
 };
 
@@ -452,6 +505,23 @@ function compute(W, H, P, cache){
     }
   }
 
+  // 3 bis. brume de bombe : fines gouttes autour des formes, plus denses près du bord
+  if (P.mist > 0){
+    const bm = blurM(P.sdist*k*.5);
+    const ds = Math.max(1, Math.round(k*.9)), sdm = sd*31+17;
+    for (let y = 0; y < H; y++){
+      const gy = Math.floor(y/ds);
+      for (let x = 0; x < W; x++){
+        const i = y*W+x, v = bm[i];
+        if (v < .002 || c[i] > .98) continue;
+        const fog = v*P.mist*.22;
+        const dot = hash(Math.floor(x/ds), gy, sdm) < Math.pow(v, .8)*P.mist*1.25 ? .92 : 0;
+        const m = Math.max(fog, dot);
+        if (m > c[i]) c[i] = m;
+      }
+    }
+  }
+
   // 4. encrage : densité, marbrure, bord chargé
   const d = new Float32Array(N);
   const mo = P.mot > 0 ? memo(`mo|${sz}|${P.mscale}|${sd}`, () => field(W,H,k,{scale:P.mscale, oct:3, seed:sd*7+6})) : null;
@@ -498,23 +568,17 @@ function paint(res, ctx, transparent){
   const { d, col, W, H, k } = res, N = W*H;
   const img = ctx.createImageData(W, H), px = img.data;
   const ink = hex2rgb($("ink").value), pap = hex2rgb($("paper").value);
-  let tex = null;
-  if (!transparent && $("paperTex").checked){
-    const key = `paper|${W}x${H}`;
-    tex = S.cache ? S.cache.get(key) : null;
-    if (!tex){
-      const a = field(W,H,k,{scale:2.2, oct:3, seed:991, ang:.3, aniso:3}), b = field(W,H,k,{scale:.7, oct:1, seed:992});
-      tex = new Float32Array(N); for (let i = 0; i < N; i++) tex[i] = a[i]*.018 + b[i]*.012;
-      if (S.cache) S.cache.set(key, tex);
-    }
-  }
+  const tex = texField(W, H, k);
+  const tP = transparent ? 0 : +$("texPaper").value * .13, tI = +$("texInk").value * .9;
   for (let i = 0; i < N; i++){
-    const a = d[i], o = i*4;
+    const o = i*4;
     const r = col ? col[0][i] : ink[0], g = col ? col[1][i] : ink[1], b = col ? col[2][i] : ink[2];
+    let a = d[i];
+    if (tex && tI) a *= 1 - tI*ss(-.25, 1, tex[i]);
     if (transparent){
       px[o] = r; px[o+1] = g; px[o+2] = b; px[o+3] = a*255;
     } else {
-      const t = tex ? 1 + tex[i] : 1;
+      const t = tex ? 1 + tex[i]*tP : 1;
       px[o]   = (pap[0]*t)*(1-a) + r*a;
       px[o+1] = (pap[1]*t)*(1-a) + g*a;
       px[o+2] = (pap[2]*t)*(1-a) + b*a;
@@ -522,6 +586,34 @@ function paint(res, ctx, transparent){
     }
   }
   ctx.putImageData(img, 0, 0);
+}
+
+/* texture : champ t ∈ [-1, 1] (clair > 0), mis en cache par taille */
+function texField(W, H, k){
+  const id = $("texSel").value; if (id === "none") return null;
+  const sc = +$("texScale").value;
+  const key = `paper|${id}|${W}x${H}|${id === "paper" ? "" : sc}`;
+  let t = S.cache ? S.cache.get(key) : null;
+  if (t) return t;
+  const N = W*H; t = new Float32Array(N);
+  if (id === "paper"){
+    const a = field(W,H,k,{scale:2.2, oct:3, seed:991, ang:.3, aniso:3}), b = field(W,H,k,{scale:.7, oct:1, seed:992});
+    for (let i = 0; i < N; i++) t[i] = clamp((a[i]*.6 + b[i]*.4)/2.5, -1, 1);
+  } else {
+    const img = TEX.imgs[id]; if (!img || !img.complete) return null;
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const cx = c.getContext("2d", { willReadFrequently:true });
+    const tw = Math.max(W, H) * sc, s2 = tw / Math.max(img.naturalWidth, img.naturalHeight);
+    const pat = cx.createPattern(img, "repeat"); pat.setTransform(new DOMMatrix([s2, 0, 0, s2, 0, 0]));
+    cx.fillStyle = pat; cx.fillRect(0, 0, W, H);
+    const px = cx.getImageData(0, 0, W, H).data;
+    let sum = 0, sum2 = 0;
+    for (let i = 0; i < N; i++){ const l = (px[i*4]*.2126 + px[i*4+1]*.7152 + px[i*4+2]*.0722)/255; t[i] = l; sum += l; sum2 += l*l; }
+    const m = sum/N, sdv = Math.max(.02, Math.sqrt(Math.max(0, sum2/N - m*m)));
+    for (let i = 0; i < N; i++) t[i] = clamp((t[i]-m)/(sdv*2.5), -1, 1);
+  }
+  if (S.cache) S.cache.set(key, t);
+  return t;
 }
 
 function sizeFor(L){
@@ -563,15 +655,180 @@ function randomize(items){
     v = Math.round(v/it.step)*it.step;
     setVal(it.id, +v.toFixed(4));
   });
-  $("preset").value = "";
+  $("preset").value = ""; $("btnDelPreset").hidden = true;
   schedule();
 }
 $("btnRandAll").onclick = () => { $("seed").value = 1 + Math.floor(Math.random()*99999); randomize(ITEMS); };
 $("btnSeed").onclick = () => { $("seed").value = 1 + Math.floor(Math.random()*99999); schedule(); };
 $("preset").onchange = e => {
-  const p = PRESETS[e.target.value]; if (!p) return;
+  const v = e.target.value;
+  $("btnDelPreset").hidden = !v.startsWith("u:");
+  if (v.startsWith("u:")){ const u = STORE.presets.find(x => x.name === v.slice(2)); if (u) applyLook(u.look); return; }
+  const p = PRESETS[v]; if (!p) return;
   ITEMS.forEach(it => setVal(it.id, p[it.id] !== undefined ? p[it.id] : it.val));
   schedule();
+};
+
+/* ================= mes rendus, mes encres, mes textures (stockés dans ce navigateur) ================= */
+const KEY = "lbp-bavure-v1", TEXKEY = "lbp-bavure-tex-";
+const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
+const lsDel = k => { try { localStorage.removeItem(k); } catch {} };
+let STORE = { presets:[], inks:["#0f0f0f", "#2a3dff"], textures:[] };
+try { const j = JSON.parse(lsGet(KEY)); if (j && Array.isArray(j.presets)) STORE = Object.assign(STORE, j); } catch {}
+const TEX = { imgs:{} };
+function persist(){ if (!lsSet(KEY, JSON.stringify(STORE))) toast("Stockage du navigateur plein"); }
+
+// un « rendu » = tous les réglages d'effet + couleurs + texture + graine (pas la source)
+function currentLook(){
+  const L = { v:{} };
+  ITEMS.forEach(it => L.v[it.id] = +els[it.id].value);
+  L.seed = +$("seed").value; L.cmode = S.cmode;
+  L.ink = $("ink").value; L.paper = $("paper").value; L.transp = $("transp").checked;
+  L.tex = $("texSel").value; L.texPaper = +$("texPaper").value; L.texInk = +$("texInk").value; L.texScale = +$("texScale").value;
+  return L;
+}
+function applyLook(L){
+  ITEMS.forEach(it => setVal(it.id, L.v[it.id] !== undefined ? L.v[it.id] : it.val));
+  if (L.seed) $("seed").value = L.seed;
+  const cb = $("cmodeSeg").querySelector(`[data-v="${L.cmode || "ink"}"]`); if (cb) cb.click();
+  if (L.ink) $("ink").value = L.ink;
+  if (L.paper) $("paper").value = L.paper;
+  $("transp").checked = !!L.transp;
+  if (L.tex && [...$("texSel").options].some(o => o.value === L.tex)) $("texSel").value = L.tex;
+  else if (L.tex && L.tex !== "none") toast("Texture de ce rendu introuvable dans ce navigateur");
+  ["texPaper","texInk","texScale"].forEach(id => { if (L[id] !== undefined){ $(id).value = L[id]; fmtTex(id); } });
+  syncTexUI(); renderInks(); schedule();
+}
+function renderPresets(){
+  const sel = $("preset"), cur = sel.value;
+  sel.innerHTML = '<option value="">Choisir un rendu…</option>';
+  const mk = (label, list, pre) => {
+    if (!list.length) return;
+    const g = document.createElement("optgroup"); g.label = label;
+    list.forEach(n => { const o = document.createElement("option"); o.value = pre + n; o.textContent = n; g.appendChild(o); });
+    sel.appendChild(g);
+  };
+  mk("mes rendus", STORE.presets.map(p => p.name), "u:");
+  mk("rendus intégrés", Object.keys(PRESETS), "");
+  if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+  $("btnDelPreset").hidden = !sel.value.startsWith("u:");
+}
+$("btnSavePreset").onclick = () => {
+  const name = $("presetName").value.trim().replace(/\s+/g, " ").slice(0, 40);
+  if (!name){ $("presetName").focus(); toast("Donnez un nom au rendu"); return; }
+  const i = STORE.presets.findIndex(p => p.name === name);
+  const entry = { name, look:currentLook() };
+  if (i >= 0) STORE.presets[i] = entry; else STORE.presets.unshift(entry);
+  persist(); renderPresets(); $("preset").value = "u:" + name; $("btnDelPreset").hidden = false;
+  $("presetName").value = "";
+  toast(i >= 0 ? `« ${name} » mis à jour` : `« ${name} » enregistré`);
+};
+$("presetName").addEventListener("keydown", e => { if (e.key === "Enter") $("btnSavePreset").click(); });
+$("btnDelPreset").onclick = () => {
+  const v = $("preset").value; if (!v.startsWith("u:")) return;
+  const b = $("btnDelPreset");
+  if (b.dataset.confirm !== "1"){ b.dataset.confirm = "1"; b.textContent = "confirmer la suppression"; setTimeout(() => { b.dataset.confirm = ""; b.textContent = "supprimer ce rendu"; }, 3000); return; }
+  b.dataset.confirm = ""; b.textContent = "supprimer ce rendu";
+  STORE.presets = STORE.presets.filter(p => p.name !== v.slice(2));
+  persist(); $("preset").value = ""; renderPresets(); toast("Rendu supprimé");
+};
+
+// palette d'encres
+function renderInks(){
+  const pal = $("inkPal"), cur = $("ink").value.toLowerCase();
+  pal.innerHTML = STORE.inks.map((c, i) =>
+    `<button class="chip" style="--c:${c}" data-i="${i}" aria-pressed="${c.toLowerCase() === cur}" aria-label="Encre ${c}" title="${c}"><span class="x" data-del="${i}" aria-label="Retirer">×</span></button>`
+  ).join("") + `<button class="chip add" id="inkAdd" aria-label="Garder l'encre actuelle" title="Garder l'encre actuelle">+</button>`;
+}
+$("inkPal").addEventListener("click", e => {
+  const del = e.target.closest("[data-del]");
+  if (del){ e.stopPropagation(); STORE.inks.splice(+del.dataset.del, 1); persist(); renderInks(); return; }
+  if (e.target.closest("#inkAdd")){
+    const c = $("ink").value.toLowerCase();
+    if (STORE.inks.some(x => x.toLowerCase() === c)){ toast("Cette encre est déjà dans la palette"); return; }
+    STORE.inks.push(c); persist(); renderInks(); return;
+  }
+  const chip = e.target.closest(".chip[data-i]");
+  if (chip){
+    $("ink").value = STORE.inks[+chip.dataset.i];
+    if (S.cmode !== "ink") $("cmodeSeg").querySelector('[data-v="ink"]').click();
+    renderInks(); schedule();
+  }
+});
+$("ink").addEventListener("input", renderInks);
+
+// textures perso (réduites à 1024 px, jpeg)
+function loadTexImg(id){
+  const data = lsGet(TEXKEY + id); if (!data) return null;
+  const img = new Image(); img.onload = () => { if ($("texSel").value === id){ purgeTex(); schedule(); } }; img.src = data;
+  TEX.imgs[id] = img; return img;
+}
+function purgeTex(){ if (S.cache) for (const k of [...S.cache.keys()]) if (k.startsWith("paper|")) S.cache.delete(k); }
+function renderTexSel(){
+  const sel = $("texSel"), cur = sel.value;
+  sel.innerHTML = '<option value="none">aucune</option><option value="paper">papier (générée)</option>' +
+    STORE.textures.map(t => `<option value="${t.id}"></option>`).join("");
+  STORE.textures.forEach((t, i) => { sel.options[i+2].textContent = t.name; });
+  sel.value = [...sel.options].some(o => o.value === cur) ? cur : "paper";
+  syncTexUI();
+}
+function syncTexUI(){
+  const custom = !["none","paper"].includes($("texSel").value);
+  $("btnTexDel").hidden = !custom; $("texScaleRow").hidden = !custom;
+  if (custom && !TEX.imgs[$("texSel").value]) loadTexImg($("texSel").value);
+}
+const fmtTex = id => { $(id+"V").textContent = (+$(id).value).toFixed(2); };
+["texPaper","texInk","texScale"].forEach(id => $(id).addEventListener("input", () => fmtTex(id)));
+$("texScale").addEventListener("input", purgeTex);
+$("texSel").addEventListener("input", () => { syncTexUI(); purgeTex(); });
+$("btnTexAdd").onclick = () => $("texFile").click();
+$("texFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = URL.createObjectURL(f); });
+    const sc = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth*sc); c.height = Math.round(img.naturalHeight*sc);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const data = c.toDataURL("image/jpeg", .85), id = "t" + Date.now().toString(36);
+    if (!lsSet(TEXKEY + id, data)){ toast("Stockage plein : supprimez une texture"); return; }
+    const name = f.name.replace(/\.[^.]+$/, "").slice(0, 30) || "texture";
+    STORE.textures.push({ id, name }); persist();
+    renderTexSel(); $("texSel").value = id; syncTexUI(); purgeTex(); schedule();
+    toast(`Texture « ${name} » ajoutée`);
+  } catch { toast("Image de texture illisible"); }
+};
+$("btnTexDel").onclick = () => {
+  const id = $("texSel").value, b = $("btnTexDel");
+  if (b.dataset.confirm !== "1"){ b.dataset.confirm = "1"; b.textContent = "confirmer"; setTimeout(() => { b.dataset.confirm = ""; b.textContent = "supprimer"; }, 3000); return; }
+  b.dataset.confirm = ""; b.textContent = "supprimer";
+  STORE.textures = STORE.textures.filter(t => t.id !== id); lsDel(TEXKEY + id); delete TEX.imgs[id];
+  persist(); $("texSel").value = "paper"; renderTexSel(); purgeTex(); schedule(); toast("Texture supprimée");
+};
+
+// sauvegarde / restauration (pour passer d'un appareil à l'autre)
+$("btnBackup").onclick = () => {
+  const out = { app:"bavure", version:1, presets:STORE.presets, inks:STORE.inks,
+    textures:STORE.textures.map(t => ({ id:t.id, name:t.name, data:lsGet(TEXKEY + t.id) })).filter(t => t.data) };
+  download(new Blob([JSON.stringify(out)], { type:"application/json" }), "bavure-mes-reglages.json");
+};
+$("btnRestore").onclick = () => $("restoreFile").click();
+$("restoreFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (j.app !== "bavure") throw 0;
+    let np = 0, nt = 0;
+    (j.presets || []).forEach(p => { if (p && p.name && p.look && !STORE.presets.some(x => x.name === p.name)){ STORE.presets.push({ name:String(p.name).slice(0,40), look:p.look }); np++; } });
+    (j.inks || []).forEach(c => { if (/^#[0-9a-f]{6}$/i.test(c) && !STORE.inks.some(x => x.toLowerCase() === c.toLowerCase())) STORE.inks.push(c.toLowerCase()); });
+    (j.textures || []).forEach(t => {
+      if (!t || !/^t[0-9a-z]+$/.test(t.id) || typeof t.data !== "string" || !t.data.startsWith("data:image/")) return;
+      if (STORE.textures.some(x => x.id === t.id)) return;
+      if (lsSet(TEXKEY + t.id, t.data)){ STORE.textures.push({ id:t.id, name:String(t.name || "texture").slice(0,30) }); nt++; }
+    });
+    persist(); renderPresets(); renderInks(); renderTexSel();
+    toast(`Restauré : ${np} rendu${np > 1 ? "s" : ""}, ${nt} texture${nt > 1 ? "s" : ""}`);
+  } catch { toast("Ce fichier n'est pas une sauvegarde Bavure"); }
 };
 
 /* ================= chargement ================= */
@@ -852,7 +1109,7 @@ orig.addEventListener("pointerdown", e => { e.preventDefault(); showOrig(true); 
 
 /* ================= liaisons ================= */
 buildPanel();
-["mode","thr","margin","ink","paper","paperTex","transp","prev","seed"].forEach(id => $(id).addEventListener("input", schedule));
+["mode","thr","margin","ink","paper","transp","prev","seed","texSel","texPaper","texInk","texScale"].forEach(id => $(id).addEventListener("input", schedule));
 const fmtThr = () => $("thrV").textContent = (+$("thr").value).toFixed(2);
 const fmtMar = () => $("marginV").textContent = $("margin").value + " %";
 $("thr").addEventListener("input", fmtThr); $("margin").addEventListener("input", fmtMar);
@@ -880,6 +1137,7 @@ document.addEventListener("DOMContentLoaded", () => {
   LBP.onFile(loadFile, { label:"Déposez le fichier" });
   $("btnPaste").onclick = () => LBP.pasteFromClipboard(loadFile);
 });
+renderPresets(); renderInks(); renderTexSel(); ["texPaper","texInk","texScale"].forEach(fmtTex);
 fmtThr(); fmtMar(); update();
 })();
 </script>
