@@ -128,7 +128,7 @@
       <input type="range" id="texInk" min="0" max="1" step="0.01" value="0.2"></div>
     <div class="ctl" id="texScaleRow" hidden><label for="texScale">Échelle</label><span class="val" id="texScaleV">1.00</span>
       <input type="range" id="texScale" min="0.2" max="3" step="0.05" value="1"></div>
-    <p class="hint">Une photo de papier, de carton, de béton… Les zones claires de la texture éclaircissent le papier et creusent l'encre. Avec fond transparent, seule l'encre est texturée.</p>
+    <p class="hint">Les images importées servent aussi de motif de marbrure (groupe Encrage). Une photo de papier, de carton, de béton… Les zones claires de la texture éclaircissent le papier et creusent l'encre. Avec fond transparent, seule l'encre est texturée.</p>
   </section>
 
   <section class="grp" id="gifGrp" hidden>
@@ -431,6 +431,7 @@ function params(){
   P.seed = Math.max(1, Math.round(+$("seed").value) || 1);
   P.mode = $("mode").value; P.thr = +$("thr").value; P.margin = +$("margin").value;
   P.cmode = S.cmode;
+  P.motSrc = $("motSel") ? $("motSel").value : "gen"; P.motInv = $("motInv") ? $("motInv").checked : false;
   return P;
 }
 
@@ -524,7 +525,18 @@ function compute(W, H, P, cache){
 
   // 4. encrage : densité, marbrure, bord chargé
   const d = new Float32Array(N);
-  const mo = P.mot > 0 ? memo(`mo|${sz}|${P.mscale}|${sd}`, () => field(W,H,k,{scale:P.mscale, oct:3, seed:sd*7+6})) : null;
+  let mo = null;
+  if (P.mot > 0){
+    const mimg = P.motSrc !== "gen" ? (TEX.imgs[P.motSrc] || loadTexImg(P.motSrc)) : null;
+    if (mimg && mimg.complete && mimg.naturalWidth){
+      // motif importé : sombre = plus d'encre (« inverser » pour l'inverse)
+      mo = memo(`mo|img|${P.motSrc}|${sz}|${P.mscale}|${P.motInv}`, () => {
+        const z = imgLum(mimg, W, H, Math.max(W,H)*P.mscale/100);
+        if (!P.motInv) for (let i = 0; i < z.length; i++) z[i] = -z[i];
+        return z;
+      });
+    } else mo = memo(`mo|${sz}|${P.mscale}|${sd}`, () => field(W,H,k,{scale:P.mscale, oct:3, seed:sd*7+6}));
+  }
   const bs = P.pool > 0 ? gblur(c, W, H, P.poolr*k) : null;
   for (let i = 0; i < N; i++){
     let den = P.dens;
@@ -588,6 +600,22 @@ function paint(res, ctx, transparent){
   ctx.putImageData(img, 0, 0);
 }
 
+/* image de la bibliothèque répétée en motif (tw = largeur d'un carreau) → luminance normalisée (moyenne 0, écart-type 1) */
+function imgLum(img, W, H, tw){
+  const N = W*H, t = new Float32Array(N);
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const cx = c.getContext("2d", { willReadFrequently:true });
+  const s2 = tw / Math.max(img.naturalWidth, img.naturalHeight);
+  const pat = cx.createPattern(img, "repeat"); pat.setTransform(new DOMMatrix([s2, 0, 0, s2, 0, 0]));
+  cx.fillStyle = pat; cx.fillRect(0, 0, W, H);
+  const px = cx.getImageData(0, 0, W, H).data;
+  let sum = 0, sum2 = 0;
+  for (let i = 0; i < N; i++){ const l = (px[i*4]*.2126 + px[i*4+1]*.7152 + px[i*4+2]*.0722)/255; t[i] = l; sum += l; sum2 += l*l; }
+  const m = sum/N, sdv = Math.max(.02, Math.sqrt(Math.max(0, sum2/N - m*m)));
+  for (let i = 0; i < N; i++) t[i] = (t[i]-m)/sdv;
+  return t;
+}
+
 /* texture : champ t ∈ [-1, 1] (clair > 0), mis en cache par taille */
 function texField(W, H, k){
   const id = $("texSel").value; if (id === "none") return null;
@@ -600,17 +628,9 @@ function texField(W, H, k){
     const a = field(W,H,k,{scale:2.2, oct:3, seed:991, ang:.3, aniso:3}), b = field(W,H,k,{scale:.7, oct:1, seed:992});
     for (let i = 0; i < N; i++) t[i] = clamp((a[i]*.6 + b[i]*.4)/2.5, -1, 1);
   } else {
-    const img = TEX.imgs[id]; if (!img || !img.complete) return null;
-    const c = document.createElement("canvas"); c.width = W; c.height = H;
-    const cx = c.getContext("2d", { willReadFrequently:true });
-    const tw = Math.max(W, H) * sc, s2 = tw / Math.max(img.naturalWidth, img.naturalHeight);
-    const pat = cx.createPattern(img, "repeat"); pat.setTransform(new DOMMatrix([s2, 0, 0, s2, 0, 0]));
-    cx.fillStyle = pat; cx.fillRect(0, 0, W, H);
-    const px = cx.getImageData(0, 0, W, H).data;
-    let sum = 0, sum2 = 0;
-    for (let i = 0; i < N; i++){ const l = (px[i*4]*.2126 + px[i*4+1]*.7152 + px[i*4+2]*.0722)/255; t[i] = l; sum += l; sum2 += l*l; }
-    const m = sum/N, sdv = Math.max(.02, Math.sqrt(Math.max(0, sum2/N - m*m)));
-    for (let i = 0; i < N; i++) t[i] = clamp((t[i]-m)/(sdv*2.5), -1, 1);
+    const img = TEX.imgs[id]; if (!img || !img.complete || !img.naturalWidth) return null;
+    const z = imgLum(img, W, H, Math.max(W, H) * sc);
+    for (let i = 0; i < N; i++) t[i] = clamp(z[i]/2.5, -1, 1);
   }
   if (S.cache) S.cache.set(key, t);
   return t;
@@ -685,6 +705,7 @@ function currentLook(){
   ITEMS.forEach(it => L.v[it.id] = +els[it.id].value);
   L.seed = +$("seed").value; L.cmode = S.cmode;
   L.ink = $("ink").value; L.paper = $("paper").value; L.transp = $("transp").checked;
+  L.motSrc = $("motSel").value; L.motInv = $("motInv").checked;
   L.tex = $("texSel").value; L.texPaper = +$("texPaper").value; L.texInk = +$("texInk").value; L.texScale = +$("texScale").value;
   return L;
 }
@@ -695,6 +716,8 @@ function applyLook(L){
   if (L.ink) $("ink").value = L.ink;
   if (L.paper) $("paper").value = L.paper;
   $("transp").checked = !!L.transp;
+  $("motSel").value = L.motSrc && [...$("motSel").options].some(o => o.value === L.motSrc) ? L.motSrc : "gen";
+  $("motInv").checked = !!L.motInv;
   if (L.tex && [...$("texSel").options].some(o => o.value === L.tex)) $("texSel").value = L.tex;
   else if (L.tex && L.tex !== "none") toast("Texture de ce rendu introuvable dans ce navigateur");
   ["texPaper","texInk","texScale"].forEach(id => { if (L[id] !== undefined){ $(id).value = L[id]; fmtTex(id); } });
@@ -761,16 +784,20 @@ $("ink").addEventListener("input", renderInks);
 // textures perso (réduites à 1024 px, jpeg)
 function loadTexImg(id){
   const data = lsGet(TEXKEY + id); if (!data) return null;
-  const img = new Image(); img.onload = () => { if ($("texSel").value === id){ purgeTex(); schedule(); } }; img.src = data;
+  const img = new Image(); img.onload = () => { if ($("texSel").value === id || $("motSel").value === id){ purgeTex(); schedule(); } }; img.src = data;
   TEX.imgs[id] = img; return img;
 }
-function purgeTex(){ if (S.cache) for (const k of [...S.cache.keys()]) if (k.startsWith("paper|")) S.cache.delete(k); }
+function purgeTex(){ if (S.cache) for (const k of [...S.cache.keys()]) if (k.startsWith("paper|") || k.startsWith("mo|img|")) S.cache.delete(k); }
 function renderTexSel(){
   const sel = $("texSel"), cur = sel.value;
   sel.innerHTML = '<option value="none">aucune</option><option value="paper">papier (générée)</option>' +
     STORE.textures.map(t => `<option value="${t.id}"></option>`).join("");
   STORE.textures.forEach((t, i) => { sel.options[i+2].textContent = t.name; });
   sel.value = [...sel.options].some(o => o.value === cur) ? cur : "paper";
+  const ms = $("motSel"), mcur = ms.value;
+  ms.innerHTML = '<option value="gen">généré (aléatoire)</option>' + STORE.textures.map(t => `<option value="${t.id}"></option>`).join("");
+  STORE.textures.forEach((t, i) => { ms.options[i+1].textContent = t.name; });
+  ms.value = [...ms.options].some(o => o.value === mcur) ? mcur : "gen";
   syncTexUI();
 }
 function syncTexUI(){
@@ -782,7 +809,8 @@ const fmtTex = id => { $(id+"V").textContent = (+$(id).value).toFixed(2); };
 ["texPaper","texInk","texScale"].forEach(id => $(id).addEventListener("input", () => fmtTex(id)));
 $("texScale").addEventListener("input", purgeTex);
 $("texSel").addEventListener("input", () => { syncTexUI(); purgeTex(); });
-$("btnTexAdd").onclick = () => $("texFile").click();
+let importFor = "tex";
+$("btnTexAdd").onclick = () => { importFor = "tex"; $("texFile").click(); };
 $("texFile").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   try {
@@ -794,8 +822,11 @@ $("texFile").onchange = async e => {
     if (!lsSet(TEXKEY + id, data)){ toast("Stockage plein : supprimez une texture"); return; }
     const name = f.name.replace(/\.[^.]+$/, "").slice(0, 30) || "texture";
     STORE.textures.push({ id, name }); persist();
-    renderTexSel(); $("texSel").value = id; syncTexUI(); purgeTex(); schedule();
-    toast(`Texture « ${name} » ajoutée`);
+    renderTexSel();
+    if (importFor === "mot"){ $("motSel").value = id; if (+els.mot.value < .3) setVal("mot", .5); }
+    else $("texSel").value = id;
+    syncTexUI(); purgeTex(); schedule();
+    toast(`« ${name} » ajoutée à vos images (texture et motif)`);
   } catch { toast("Image de texture illisible"); }
 };
 $("btnTexDel").onclick = () => {
@@ -803,7 +834,8 @@ $("btnTexDel").onclick = () => {
   if (b.dataset.confirm !== "1"){ b.dataset.confirm = "1"; b.textContent = "confirmer"; setTimeout(() => { b.dataset.confirm = ""; b.textContent = "supprimer"; }, 3000); return; }
   b.dataset.confirm = ""; b.textContent = "supprimer";
   STORE.textures = STORE.textures.filter(t => t.id !== id); lsDel(TEXKEY + id); delete TEX.imgs[id];
-  persist(); $("texSel").value = "paper"; renderTexSel(); purgeTex(); schedule(); toast("Texture supprimée");
+  if ($("motSel").value === id) $("motSel").value = "gen";
+  persist(); $("texSel").value = "paper"; renderTexSel(); purgeTex(); schedule(); toast("Image supprimée");
 };
 
 // sauvegarde / restauration (pour passer d'un appareil à l'autre)
@@ -1109,6 +1141,18 @@ orig.addEventListener("pointerdown", e => { e.preventDefault(); showOrig(true); 
 
 /* ================= liaisons ================= */
 buildPanel();
+{
+  const after = $("mscale").closest(".ctl");
+  const box = document.createElement("div");
+  box.innerHTML = `<div class="ctl wide"><label for="motSel">Motif de marbrure</label><select id="motSel"><option value="gen">généré (aléatoire)</option></select></div>
+    <div class="ctl inline"><input type="checkbox" id="motInv"><label for="motInv">Inverser le motif</label></div>
+    <div class="btnrow"><button class="btn ghost" id="btnMotAdd">importer un motif</button></div>
+    <p class="hint">Avec un motif importé, les zones sombres de l'image portent plus d'encre. L'échelle de marbrure règle la taille d'un carreau (100 = toute l'image).</p>`;
+  after.after(...box.children);
+  $("motSel").addEventListener("input", () => { if ($("motSel").value !== "gen") TEX.imgs[$("motSel").value] || loadTexImg($("motSel").value); schedule(); });
+  $("motInv").addEventListener("input", schedule);
+  $("btnMotAdd").onclick = () => { importFor = "mot"; $("texFile").click(); };
+}
 ["mode","thr","margin","ink","paper","transp","prev","seed","texSel","texPaper","texInk","texScale"].forEach(id => $(id).addEventListener("input", schedule));
 const fmtThr = () => $("thrV").textContent = (+$("thr").value).toFixed(2);
 const fmtMar = () => $("marginV").textContent = $("margin").value + " %";
