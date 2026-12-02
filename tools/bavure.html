@@ -27,6 +27,12 @@
   font:700 11px/16px var(--allo);text-align:center;opacity:0;transition:opacity .15s}
 .chip:hover .x,.pal.edit .chip .x{opacity:1}
 .chip.add{background:var(--check-a);color:var(--blue);box-shadow:inset 0 0 0 1.5px var(--blue);font:700 16px/28px var(--allo)}
+#view{overflow:hidden}
+#frame{transform-origin:50% 50%;transition:transform .18s var(--ease-out);will-change:transform}
+#frame.dragging{transition:none}
+.stage.zoomed{cursor:grab;touch-action:none}
+.stage.zoomed.grabbing{cursor:grabbing}
+#out.px{image-rendering:pixelated}
 .sublab{font-size:13px;font-style:italic;opacity:.6;margin-top:6px}
 @media (hover:none){.chip .x{opacity:1}}
 </style>
@@ -74,6 +80,7 @@
       <input type="range" id="thr" min="0.05" max="0.95" step="0.01" value="0.5"></div>
     <div class="ctl"><label for="margin">Marge autour</label><span class="val" id="marginV">8 %</span>
       <input type="range" id="margin" min="0" max="25" step="1" value="8"></div>
+    <div class="ctl inline"><input type="checkbox" id="invert"><label for="invert">Inverser contenu et fond</label></div>
   </section>
 
   <section class="grp">
@@ -169,6 +176,8 @@
     <svg viewBox="0 0 24 24"><rect x="5.5" y="5" width="13" height="16" rx="2"/><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1M9 11h6M9 15h4"/></svg></button>
   <button class="di" id="btnRandAll" data-label="Tout randomiser" data-umami-event="bavure-random">
     <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r=".9" fill="#0f0f0f"/><circle cx="15" cy="15" r=".9" fill="#0f0f0f"/><circle cx="15" cy="9" r=".9" fill="#0f0f0f"/><circle cx="9" cy="15" r=".9" fill="#0f0f0f"/><circle cx="12" cy="12" r=".9" fill="#0f0f0f"/></svg></button>
+  <button class="di" id="btnZoom" data-label="Zoom : ajusté">
+    <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></svg></button>
   <button class="di" id="btnOrig" data-label="Maintenir : original">
     <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="#0f0f0f"/></svg></button>
   <span class="sep"></span>
@@ -398,6 +407,10 @@ function sourceStage(W, H, P){
       const dark = mode === "lum" ? 1 - L : L;
       v = a * clamp((dark - (1-thr)) / 0.12 + 0.5);
     }
+    if (P.inv){                     // la forme devient réserve, le fond de l'image devient encre
+      const x = i % W, y = (i / W) | 0;
+      v = (x >= m && x < W-m && y >= m && y < H-m) ? 1 - v : 0;
+    }
     mask[i] = v;
     if (col){ col[0][i] = r*v; col[1][i] = g*v; col[2][i] = b*v; }
   }
@@ -429,7 +442,7 @@ function params(){
   const P = {};
   ITEMS.forEach(it => P[it.id] = +els[it.id].value);
   P.seed = Math.max(1, Math.round(+$("seed").value) || 1);
-  P.mode = $("mode").value; P.thr = +$("thr").value; P.margin = +$("margin").value;
+  P.mode = $("mode").value; P.thr = +$("thr").value; P.margin = +$("margin").value; P.inv = $("invert").checked;
   P.cmode = S.cmode;
   P.motSrc = $("motSel") ? $("motSel").value : "gen"; P.motInv = $("motInv") ? $("motInv").checked : false;
   return P;
@@ -439,7 +452,7 @@ function compute(W, H, P, cache){
   const k = Math.max(W,H)/1000, N = W*H, sd = P.seed;
   const memo = (key, fn) => { if (cache.has(key)) return cache.get(key); const v = fn(); cache.set(key, v); return v; };
   const sz = `${W}x${H}`;
-  const srcKey = `src|${S.imgId}|${sz}|${P.mode}|${P.thr}|${P.margin}|${P.cmode}`;
+  const srcKey = `src|${S.imgId}|${sz}|${P.mode}|${P.thr}|${P.margin}|${P.cmode}|${P.inv}`;
   const src = memo(srcKey, () => sourceStage(W,H,P));
 
   let m1 = src, wKey = srcKey;
@@ -870,8 +883,82 @@ function setImage(img, name, thumbSrc, keepGif){
   $("thumb").src = thumbSrc || img.src; $("thumb").hidden = false; $("thumbEmpty").hidden = true;
   $("srcMeta").textContent = `${S.name} · ${img.naturalWidth || img.width}×${img.naturalHeight || img.height} px` + (S.gif ? ` · ${S.gif.count} images` : "");
   $("empty").hidden = true; $("frame").hidden = false;
+  if (!keepGif || !S.gif) zoomReset();
   schedule();
 }
+
+/* ================= zoom de l'aperçu =================
+   molette / pincement : zoom vers le pointeur · glisser : déplacer · double-clic : ajusté ↔ 100 %
+   bouton loupe : ajusté → 100 % → 200 % · clavier : + − 0 */
+const Z = { z:1, tx:0, ty:0, tipShown:false };
+const stageEl = $("view"), frameEl = $("frame");
+const fitTo100 = () => { const o = $("out"); return o.clientWidth ? o.width / o.clientWidth : 1; };
+function zoomApply(){
+  frameEl.style.transform = Z.z === 1 && !Z.tx && !Z.ty ? "" : `translate(${Z.tx}px, ${Z.ty}px) scale(${Z.z})`;
+  stageEl.classList.toggle("zoomed", Z.z > 1.001);
+  const r = Z.z / fitTo100();
+  $("out").classList.toggle("px", r > 1.5);
+  $("btnZoom").dataset.label = Z.z <= 1.001 ? "Zoom : ajusté" : `Zoom : ${Math.round(r*100)} %`;
+  if (r > 1.2 && +$("prev").value < 1300 && !Z.tipShown){ Z.tipShown = true; toast("Pour plus de détail : qualité de l'aperçu « fine »"); }
+}
+function zoomReset(){ Z.z = 1; Z.tx = Z.ty = 0; zoomApply(); }
+function zoomAt(nz, sx, sy){
+  nz = Math.min(Math.max(nz, 1), 12 * fitTo100());
+  if (nz <= 1.001){ zoomReset(); return; }
+  const rc = frameEl.getBoundingClientRect();
+  if (sx === undefined){ sx = rc.left + rc.width/2; sy = rc.top + rc.height/2; }
+  const cx = rc.left + rc.width/2, cy = rc.top + rc.height/2, f = 1 - nz / Z.z;
+  Z.tx += (sx - cx) * f; Z.ty += (sy - cy) * f; Z.z = nz;
+  zoomApply();
+}
+$("btnZoom").onclick = () => {
+  if (!S.img) return;
+  const one = fitTo100(), steps = [1, one, one*2].filter((v, i, a) => i === 0 || v > a[i-1] * 1.05);
+  const i = steps.findIndex(v => Math.abs(v - Z.z) < .02);
+  const nz = steps[(i + 1) % steps.length];
+  if (nz === 1) zoomReset(); else zoomAt(nz);
+};
+stageEl.addEventListener("wheel", e => {
+  if (!S.img || $("frame").hidden) return;
+  e.preventDefault();
+  const k = Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0025));
+  zoomAt(Z.z * k, e.clientX, e.clientY);
+}, { passive:false });
+stageEl.addEventListener("dblclick", e => {
+  if (!S.img) return;
+  if (Z.z > 1.001) zoomReset(); else zoomAt(Math.max(2, fitTo100()), e.clientX, e.clientY);
+});
+const ptrs = new Map(); let drag = null;
+stageEl.addEventListener("pointerdown", e => {
+  if (!S.img || e.target.closest("button, .empty")) return;
+  ptrs.set(e.pointerId, { x:e.clientX, y:e.clientY });
+  if (ptrs.size === 2){ const [a, b] = [...ptrs.values()]; drag = { pinch:Math.hypot(a.x-b.x, a.y-b.y), z:Z.z }; }
+  else if (Z.z > 1.001){ drag = { x:e.clientX, y:e.clientY, tx:Z.tx, ty:Z.ty }; stageEl.classList.add("grabbing"); }
+  if (drag){ frameEl.classList.add("dragging"); stageEl.setPointerCapture(e.pointerId); }
+});
+stageEl.addEventListener("pointermove", e => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, { x:e.clientX, y:e.clientY });
+  if (!drag) return;
+  if (drag.pinch && ptrs.size === 2){
+    const [a, b] = [...ptrs.values()];
+    zoomAt(drag.z * Math.hypot(a.x-b.x, a.y-b.y) / drag.pinch, (a.x+b.x)/2, (a.y+b.y)/2);
+  } else if (!drag.pinch){
+    Z.tx = drag.tx + e.clientX - drag.x; Z.ty = drag.ty + e.clientY - drag.y; zoomApply();
+  }
+});
+const endPtr = e => {
+  ptrs.delete(e.pointerId);
+  if (ptrs.size === 0){ drag = null; frameEl.classList.remove("dragging"); stageEl.classList.remove("grabbing"); }
+};
+["pointerup","pointercancel"].forEach(ev => stageEl.addEventListener(ev, endPtr));
+window.addEventListener("keydown", e => {
+  if (!S.img || e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = e.target; if (t && (t.tagName === "INPUT" && /^(text|number)$/.test(t.type) || t.tagName === "TEXTAREA")) return;
+  if (e.key === "+" || e.key === "=") zoomAt(Z.z * 1.5);
+  else if (e.key === "-") zoomAt(Z.z / 1.5);
+  else if (e.key === "0") zoomReset();
+});
 async function loadFile(f){
   if (!f) return;
   if (f.type === "image/gif" || /\.gif$/i.test(f.name)){
@@ -1153,7 +1240,7 @@ buildPanel();
   $("motInv").addEventListener("input", schedule);
   $("btnMotAdd").onclick = () => { importFor = "mot"; $("texFile").click(); };
 }
-["mode","thr","margin","ink","paper","transp","prev","seed","texSel","texPaper","texInk","texScale"].forEach(id => $(id).addEventListener("input", schedule));
+["mode","thr","margin","invert","ink","paper","transp","prev","seed","texSel","texPaper","texInk","texScale"].forEach(id => $(id).addEventListener("input", schedule));
 const fmtThr = () => $("thrV").textContent = (+$("thr").value).toFixed(2);
 const fmtMar = () => $("marginV").textContent = $("margin").value + " %";
 $("thr").addEventListener("input", fmtThr); $("margin").addEventListener("input", fmtMar);
