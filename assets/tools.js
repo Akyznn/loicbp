@@ -15,5 +15,6 @@ window.LBP_TOOLS = [
   { name: "Découpe en bloc", file: "tools/padc.html", img: "assets/previews/padc.webp", desc: "" },
   { name: "Motion · animation de logos", file: "tools/motion-logo.html", img: "assets/previews/motion-logo.webp", desc: "" },
   { name: "Imposition — PDF en livret", file: "tools/imposition.html", img: "assets/previews/imposition.webp", desc: "livret, cahiers, zine" },
-  { name: "Studio Rendu — rendu 3D réaliste", file: "tools/rendu.html", img: "", desc: "OBJ/STL, matériaux, path tracing, PNG sans fond" }
+  { name: "Studio Rendu — rendu 3D réaliste", file: "tools/rendu.html", img: "", desc: "OBJ/STL, matériaux, path tracing, PNG sans fond" },
+  { name: "Tirage — trames, couches, repérage", file: "tools/tirage.html", img: "assets/previews/tirage.webp", desc: "simulation riso, offset, sérigraphie ; décalage par couche, séparations" }
 ];
