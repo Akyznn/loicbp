@@ -140,7 +140,7 @@
       </div>
       <div class="ctl"><label for="ptSize">Taille du motif</label><span class="val" id="ptSizeV"></span>
         <input type="range" id="ptSize" min="0.5" max="1.4" step="0.05" value="0.9"></div>
-      <p class="hint">Le motif est teinté avec la couleur de chaque point. Un SVG en silhouette reste vectoriel à l'export SVG.</p>
+      <p class="hint">Le motif est teinté avec la couleur de chaque point. L'export SVG est toujours vectoriel : la forme seule, en aplat de la couleur du fil.</p>
     </div>
     <div class="ctl wide"><label for="contour">Point arrière (contours)</label>
       <select id="contour">
@@ -449,17 +449,11 @@ function svgPainter(){
       defs.push(`<pattern id="aida" patternUnits="userSpaceOnUse" x="${f2(L.ox - cs/2)}" y="${f2(L.oy - cs/2)}" width="${f2(cs)}" height="${f2(cs)}"><rect x="${f2(cs/2 - hs/2)}" y="${f2(cs/2 - hs/2)}" width="${f2(hs)}" height="${f2(hs)}" fill="${hole}" fill-opacity=".9"/></pattern>`);
       out.push(`<rect width="${f2(L.w)}" height="${f2(L.h)}" fill="${color}"/><rect width="${f2(L.w)}" height="${f2(L.h)}" fill="url(#aida)"/>`);
     },
-    // vectoriel (SVG en silhouette) : un seul symbole en currentColor ; sinon une tuile PNG teintée par couleur
+    // toujours vectoriel : un seul symbole (la forme du point) en aplat de la couleur du fil
     motif(k, x, y, s, op = 1){
-      const pos = `x="${f2(x)}" y="${f2(y)}" width="${f2(s)}" height="${f2(s)}"${op < 1 ? ` opacity="${op}"` : ""}`;
-      if (S.pt.vec && S.ptMode === "sil"){
-        if (!syms.has("pt")){ syms.add("pt"); defs.push(`<symbol id="pt" viewBox="${S.pt.vec.vb}" preserveAspectRatio="xMidYMid meet"><g fill="currentColor">${S.pt.vec.body}</g></symbol>`); }
-        out.push(`<use xlink:href="#pt" ${pos} color="${k === "sh" ? INK : hex(S.pal[k])}"/>`);
-        return;
-      }
-      const id = k === "sh" ? "ptsh" : "pt" + k, T = PT;
-      if (!syms.has(id)){ syms.add(id); defs.push(`<symbol id="${id}" viewBox="0 0 ${T} ${T}"><image width="${T}" height="${T}" xlink:href="${ptTile(k).toDataURL("image/png")}"/></symbol>`); }
-      out.push(`<use xlink:href="#${id}" ${pos}/>`);
+      const v = ptVector();
+      if (!syms.has("pt")){ syms.add("pt"); defs.push(`<symbol id="pt" viewBox="${v.vb}" preserveAspectRatio="xMidYMid meet"><g fill="currentColor">${v.body}</g></symbol>`); }
+      out.push(`<use xlink:href="#pt" x="${f2(x)}" y="${f2(y)}" width="${f2(s)}" height="${f2(s)}"${op < 1 ? ` opacity="${op}"` : ""} color="${k === "sh" ? INK : hex(S.pal[k])}"/>`);
     },
   };
 }
@@ -759,6 +753,56 @@ function ptTile(k){
   }
   S.tiles.set(key, c); return c;
 }
+// forme vectorielle du point : le SVG importé, sinon le contour tracé de sa silhouette
+function ptVector(){
+  if (S.pt.vec) return S.pt.vec;
+  if (!S.pt.trace) S.pt.trace = { vb: `0 0 ${PT} ${PT}`, body: `<path fill-rule="evenodd" d="${traceMask(S.pt.mask)}"/>` };
+  return S.pt.trace;
+}
+// contours par marching squares sur l'alpha (seuil 50 %), puis simplification Douglas-Peucker
+function traceMask(mask){
+  const N = PT, a = mask.getContext("2d").getImageData(0, 0, N, N).data, M = N + 2;
+  const F = new Float32Array(M * M);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) F[(y + 1) * M + x + 1] = a[(y * N + x) * 4 + 3] / 255;
+  const v = (i, j) => F[j * M + i], pts = new Map(), adj = new Map();
+  const edge = (t, i, j) => {
+    const key = `${t}${i},${j}`;
+    if (!pts.has(key)){
+      const v0 = v(i, j), v1 = t === "h" ? v(i + 1, j) : v(i, j + 1), k = (.5 - v0) / (v1 - v0);
+      pts.set(key, t === "h" ? [i + k - .5, j - .5] : [i - .5, j + k - .5]);
+    }
+    return key;
+  };
+  const link = (p, q) => { (adj.get(p) || adj.set(p, []).get(p)).push(q); (adj.get(q) || adj.set(q, []).get(q)).push(p); };
+  const T = { 1:[["L","B"]], 2:[["B","R"]], 3:[["L","R"]], 4:[["T","R"]], 5:[["L","T"],["B","R"]], 6:[["T","B"]], 7:[["L","T"]],
+              8:[["L","T"]], 9:[["T","B"]], 10:[["T","R"],["L","B"]], 11:[["T","R"]], 12:[["L","R"]], 13:[["B","R"]], 14:[["L","B"]] };
+  for (let j = 0; j < M - 1; j++) for (let i = 0; i < M - 1; i++){
+    const c = (v(i, j) >= .5) << 3 | (v(i + 1, j) >= .5) << 2 | (v(i + 1, j + 1) >= .5) << 1 | (v(i, j + 1) >= .5);
+    if (!T[c]) continue;
+    const E = { T: () => edge("h", i, j), B: () => edge("h", i, j + 1), L: () => edge("v", i, j), R: () => edge("v", i + 1, j) };
+    T[c].forEach(([p, q]) => link(E[p](), E[q]()));
+  }
+  const seen = new Set(); let d = "";
+  const rdp = (P, e) => {
+    if (P.length < 3) return P;
+    const [x0, y0] = P[0], [x1, y1] = P[P.length - 1], L = Math.hypot(x1 - x0, y1 - y0) || 1;
+    let mi = 0, md = 0;
+    for (let i = 1; i < P.length - 1; i++){ const dd = Math.abs((x1 - x0) * (y0 - P[i][1]) - (x0 - P[i][0]) * (y1 - y0)) / L; if (dd > md){ md = dd; mi = i; } }
+    return md > e ? rdp(P.slice(0, mi + 1), e).slice(0, -1).concat(rdp(P.slice(mi), e)) : [P[0], P[P.length - 1]];
+  };
+  adj.forEach((_, start) => {
+    if (seen.has(start)) return;
+    const loop = []; let prev = null, cur = start;
+    while (cur && !seen.has(cur)){
+      seen.add(cur); loop.push(pts.get(cur));
+      const nx = adj.get(cur).find(n => n !== prev && !seen.has(n)); prev = cur; cur = nx;
+    }
+    if (loop.length < 3) return;
+    const mid = loop.length >> 1, P = rdp(loop.slice(0, mid + 1), .6).concat(rdp(loop.slice(mid).concat([loop[0]]), .6).slice(1, -1));
+    d += P.map((p, i) => `${i ? "L" : "M"}${f2(p[0])} ${f2(p[1])}`).join("") + "Z";
+  });
+  return d;
+}
 // SVG → symbole en currentColor (les couleurs du fichier sont remplacées par celle du fil)
 function svgVector(txt, img){
   try {
@@ -799,7 +843,7 @@ function loadPoint(f){
     const vec = isSvg ? svgVector(await f.text(), img) : null;
     S.pt = { src, mask, vec, name: f.name || "point" }; S.tiles.clear();
     $("ptThumb").src = url; $("ptThumb").hidden = false; $("ptEmpty").hidden = true;
-    $("ptMeta").textContent = `${S.pt.name}${vec ? " · vectoriel" : ""}`;
+    $("ptMeta").textContent = S.pt.name;
     S.stitch = "perso"; $("persoOpts").hidden = false;
     $("stitchSeg").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === "perso"));
     if (S.view !== "brode") setView("brode");
