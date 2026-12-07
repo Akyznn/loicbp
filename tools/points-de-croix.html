@@ -16,7 +16,8 @@
 <style>
 /* Styles propres à l'outil uniquement. Tout le reste vient de lbp-shell.css. */
 .frame{position:relative}
-#out{touch-action:none}
+.frame.nobg{background:transparent;box-shadow:none;outline:1px dashed rgba(15,15,15,.25)}
+#out{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
 #hov{position:absolute;pointer-events:none;outline:1px dashed var(--blue);outline-offset:0;background:rgba(42,61,255,.12)}
 .pal{display:flex;flex-direction:column;gap:2px;margin:6px 0 8px;max-height:260px;overflow:auto;padding:2px}
 .pr{display:grid;grid-template-columns:22px 24px 1fr auto;align-items:center;gap:10px;padding:4px 6px;border-radius:3px;cursor:pointer}
@@ -125,6 +126,21 @@
     <div class="seg" id="stitchSeg">
       <button data-v="cross" aria-pressed="true">Croix</button>
       <button data-v="half" aria-pressed="false">Demi-point</button>
+      <button data-v="perso" aria-pressed="false">Perso</button>
+    </div>
+    <div id="persoOpts" hidden>
+      <div class="thumb">
+        <div class="box"><img id="ptThumb" alt="" hidden><span id="ptEmpty" style="opacity:.35">+</span></div>
+        <div class="meta" id="ptMeta">Aucun point importé</div>
+      </div>
+      <div class="btnrow"><button class="btn ghost" id="btnPt" data-umami-event="pdc-point-perso">Importer un point (SVG, PNG)</button></div>
+      <div class="seg" id="ptModeSeg">
+        <button data-v="sil" aria-pressed="true">Silhouette teintée</button>
+        <button data-v="shade" aria-pressed="false">Avec ombres</button>
+      </div>
+      <div class="ctl"><label for="ptSize">Taille du motif</label><span class="val" id="ptSizeV"></span>
+        <input type="range" id="ptSize" min="0.5" max="1.4" step="0.05" value="0.9"></div>
+      <p class="hint">Le motif est teinté avec la couleur de chaque point. Un SVG en silhouette reste vectoriel à l'export SVG.</p>
     </div>
     <div class="ctl wide"><label for="contour">Point arrière (contours)</label>
       <select id="contour">
@@ -158,7 +174,8 @@
     <h2>Export</h2>
     <div class="ctl wide"><label for="expRes">Taille de l'export PNG (côté long)</label>
       <select id="expRes"><option value="2000">2000 px</option><option value="4000" selected>4000 px</option><option value="6000">6000 px</option></select></div>
-    <p class="hint">PNG et SVG exportent la vue affichée : brodé ou grille à broder.</p>
+    <div class="ctl inline"><input type="checkbox" id="transp"><label for="transp">Fond transparent</label></div>
+    <p class="hint">PNG et SVG exportent la vue affichée : brodé ou grille à broder. Sans fond, la toile (ou le blanc de la grille) disparaît.</p>
   </section>
   <div class="stats"><span id="stGrid">—</span><span id="stPts"></span><span id="stCm"></span><span id="stTime"></span></div>
 </aside>
@@ -180,6 +197,7 @@
   <button class="di key" id="btnPng" data-label="Exporter en PNG" data-umami-event="pdc-png">PNG</button>
   <button class="di" id="btnSvg" data-label="Exporter en SVG" data-umami-event="pdc-svg">SVG</button>
 </nav>
+<input type="file" id="ptFile" accept="image/png,image/webp,image/svg+xml,.svg" hidden>
 <input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" hidden>
 
 <script src="/assets/lbp-shell.js"></script>
@@ -194,6 +212,7 @@ const S = {
   W: 0, H: 0, grid: null, pal: [],          // grid : Int16Array, -1 = toile nue ; pal : [[r,g,b], …]
   view: "brode", stitch: "cross", tool: "brush", cur: 0,
   edited: false, undo: [], redo: [], L: null,
+  pt: null, ptMode: "sil", tiles: new Map(),        // point personnalisé importé
 };
 
 /* ================= utilitaires couleur ================= */
@@ -222,6 +241,7 @@ const SLIDERS = {
   ncol:  { fmt: v => `${v}`, rnd: [4, 24] },
   dith:  { fmt: v => `${Math.round(v * 100)} %`, rnd: [0, 1] },
   brush: { fmt: v => `${v} pt`, rnd: [1, 1] },
+  ptSize: { fmt: v => `${Math.round(v * 100)} %`, rnd: [.9, .9] },
 };
 const showVal = id => { $(id + "V").textContent = SLIDERS[id].fmt(+$(id).value); };
 function randomize(ids){
@@ -406,11 +426,12 @@ function canvasPainter(ctx){
         d += `M${f2(L.ox + i*cs - hs/2)} ${f2(L.oy + j*cs - hs/2)}h${f2(hs)}v${f2(hs)}h${f2(-hs)}Z`;
       P.fill(d, hole, .9);
     },
+    motif(k, x, y, s, op = 1){ ctx.globalAlpha = op; ctx.drawImage(ptTile(k), x, y, s, s); ctx.globalAlpha = 1; },
   };
   return P;
 }
 function svgPainter(){
-  const out = [], defs = [];
+  const out = [], defs = [], syms = new Set();
   const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
   return {
     out, defs,
@@ -427,6 +448,18 @@ function svgPainter(){
       const cs = L.cs, hs = cs * .17;
       defs.push(`<pattern id="aida" patternUnits="userSpaceOnUse" x="${f2(L.ox - cs/2)}" y="${f2(L.oy - cs/2)}" width="${f2(cs)}" height="${f2(cs)}"><rect x="${f2(cs/2 - hs/2)}" y="${f2(cs/2 - hs/2)}" width="${f2(hs)}" height="${f2(hs)}" fill="${hole}" fill-opacity=".9"/></pattern>`);
       out.push(`<rect width="${f2(L.w)}" height="${f2(L.h)}" fill="${color}"/><rect width="${f2(L.w)}" height="${f2(L.h)}" fill="url(#aida)"/>`);
+    },
+    // vectoriel (SVG en silhouette) : un seul symbole en currentColor ; sinon une tuile PNG teintée par couleur
+    motif(k, x, y, s, op = 1){
+      const pos = `x="${f2(x)}" y="${f2(y)}" width="${f2(s)}" height="${f2(s)}"${op < 1 ? ` opacity="${op}"` : ""}`;
+      if (S.pt.vec && S.ptMode === "sil"){
+        if (!syms.has("pt")){ syms.add("pt"); defs.push(`<symbol id="pt" viewBox="${S.pt.vec.vb}" preserveAspectRatio="xMidYMid meet"><g fill="currentColor">${S.pt.vec.body}</g></symbol>`); }
+        out.push(`<use xlink:href="#pt" ${pos} color="${k === "sh" ? INK : hex(S.pal[k])}"/>`);
+        return;
+      }
+      const id = k === "sh" ? "ptsh" : "pt" + k, T = PT;
+      if (!syms.has(id)){ syms.add(id); defs.push(`<symbol id="${id}" viewBox="0 0 ${T} ${T}"><image width="${T}" height="${T}" xlink:href="${ptTile(k).toDataURL("image/png")}"/></symbol>`); }
+      out.push(`<use xlink:href="#${id}" ${pos}/>`);
     },
   };
 }
@@ -466,8 +499,14 @@ function edgesD(L){
 /* ================= rendu brodé ================= */
 function paintBrode(P, L){
   const toile = unhex($("toile").value);
-  P.toile(L, hex(toile), hex(mix(toile, [0, 0, 0], .28)));
+  if (!$("transp").checked) P.toile(L, hex(toile), hex(mix(toile, [0, 0, 0], .28)));
   const { cs, ox, oy } = L, W = S.W, g = S.grid, half = S.stitch === "half";
+  if (S.stitch === "perso" && S.pt){
+    const s = cs * +$("ptSize").value, off = (cs - s) / 2, o = cs * .045;
+    for (let i = 0; i < g.length; i++) if (g[i] >= 0) P.motif("sh", ox + (i % W) * cs + off + o, oy + Math.floor(i / W) * cs + off + o * 1.4, s, .22);
+    for (let i = 0; i < g.length; i++) if (g[i] >= 0) P.motif(g[i], ox + (i % W) * cs + off, oy + Math.floor(i / W) * cs + off, s);
+    contourBrode(P, L); return;
+  }
   const m = cs * .14, w = cs * .3, o = cs * .045, j = cs * .05;
   const K = S.pal.length;
   const body = [Array(K).fill(""), Array(K).fill("")], hl = [Array(K).fill(""), Array(K).fill("")], sh = ["", ""];
@@ -493,7 +532,10 @@ function paintBrode(P, L){
     for (let k = 0; k < K; k++) P.stroke(body[s][k], hex(S.pal[k]), w);
     for (let k = 0; k < K; k++) P.stroke(hl[s][k], hex(mix(S.pal[k], [255, 255, 255], .5)), w * .3, .6, [w * .55, w * .45], "butt");
   }
-  const e = edgesD(L);
+  contourBrode(P, L);
+}
+function contourBrode(P, L){
+  const cs = L.cs, e = edgesD(L);
   if (e){
     const c = unhex($("cfil").value);
     P.stroke(e, INK, cs * .15, .2);
@@ -504,7 +546,7 @@ function paintBrode(P, L){
 
 /* ================= rendu grille à broder ================= */
 function paintGrille(P, L){
-  P.rect(0, 0, L.w, L.h, "#ffffff");
+  if (!$("transp").checked) P.rect(0, 0, L.w, L.h, "#ffffff");
   const { cs, ox, oy } = L, W = S.W, H = S.H, g = S.grid, K = S.pal.length;
   const mode = $("cases").value, col = mode !== "sym", sym = mode !== "col";
   const cells = Array(K).fill(""), sf = Array(K).fill(""), ss = Array(K).fill(""), glyphs = [];
@@ -669,7 +711,6 @@ const out = $("out"), hov = $("hov");
 out.addEventListener("pointerdown", e => {
   if (!S.grid) return;
   const p = cellAt(e); if (!p) return;
-  e.preventDefault();
   if (S.tool === "pick"){
     const v = S.grid[p[1] * S.W + p[0]];
     if (v >= 0){ selectColor(v); setTool("brush"); LBP.toast(`Couleur ${hex(S.pal[v])}`); } else setTool("erase");
@@ -699,6 +740,72 @@ function showHover(p){
     width: `${(x1 - x0) * L.cs * k}px`, height: `${(y1 - y0) * L.cs * k}px`,
   });
   hov.hidden = false;
+}
+
+/* ================= point personnalisé ================= */
+const PT = 192;                                    // côté des tuiles raster
+function ptTile(k){
+  const pt = S.pt, key = k === "sh" ? "sh" : `${S.ptMode}${hex(S.pal[k])}`;
+  if (S.tiles.has(key)) return S.tiles.get(key);
+  const c = document.createElement("canvas"); c.width = c.height = PT;
+  const x = c.getContext("2d");
+  if (k !== "sh" && S.ptMode === "shade"){
+    x.drawImage(pt.src, 0, 0);
+    x.globalCompositeOperation = "multiply"; x.fillStyle = hex(S.pal[k]); x.fillRect(0, 0, PT, PT);
+    x.globalCompositeOperation = "destination-in"; x.drawImage(pt.mask, 0, 0);
+  } else {
+    x.drawImage(pt.mask, 0, 0);
+    x.globalCompositeOperation = "source-in"; x.fillStyle = k === "sh" ? INK : hex(S.pal[k]); x.fillRect(0, 0, PT, PT);
+  }
+  S.tiles.set(key, c); return c;
+}
+// SVG → symbole en currentColor (les couleurs du fichier sont remplacées par celle du fil)
+function svgVector(txt, img){
+  try {
+    const doc = new DOMParser().parseFromString(txt, "image/svg+xml"), root = doc.documentElement;
+    if (root.nodeName.toLowerCase() !== "svg" || doc.querySelector("parsererror")) return null;
+    const num = a => parseFloat(root.getAttribute(a));
+    const vb = root.getAttribute("viewBox") || `0 0 ${num("width") || img.naturalWidth} ${num("height") || img.naturalHeight}`;
+    root.querySelectorAll("*").forEach(el => {
+      ["fill", "stroke"].forEach(a => { const v = el.getAttribute(a); if (v && v !== "none") el.setAttribute(a, "currentColor"); });
+      const st = el.getAttribute("style");
+      if (st) el.setAttribute("style", st.replace(/(fill|stroke)\s*:\s*(?!none)[^;]+/g, "$1:currentColor"));
+      if (el.nodeName.toLowerCase() === "style") el.textContent = el.textContent.replace(/(fill|stroke)\s*:\s*(?!none)[^;}]+/g, "$1:currentColor");
+    });
+    const ser = new XMLSerializer();
+    return { vb, body: Array.from(root.childNodes).map(n => ser.serializeToString(n)).join("") };
+  } catch (e){ return null; }
+}
+function loadPoint(f){
+  const isSvg = /svg/.test(f.type) || /\.svg$/i.test(f.name || "");
+  const img = new Image(), url = URL.createObjectURL(f);
+  img.onerror = () => LBP.toast("Impossible de lire ce point");
+  img.onload = async () => {
+    const iw = img.naturalWidth || PT, ih = img.naturalHeight || PT, k = PT / Math.max(iw, ih);
+    const src = document.createElement("canvas"); src.width = src.height = PT;
+    const sx = src.getContext("2d", { willReadFrequently: true });
+    sx.drawImage(img, (PT - iw * k) / 2, (PT - ih * k) / 2, iw * k, ih * k);
+    const id = sx.getImageData(0, 0, PT, PT), d = id.data;
+    let transparent = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] < 250) transparent++;
+    const useAlpha = transparent > d.length / 4 * .01;          // sinon : sombre sur clair → le sombre fait la forme
+    const mask = document.createElement("canvas"); mask.width = mask.height = PT;
+    const mx = mask.getContext("2d"), md = mx.createImageData(PT, PT);
+    for (let i = 0; i < d.length; i += 4){
+      md.data[i] = md.data[i+1] = md.data[i+2] = 255;
+      md.data[i+3] = useAlpha ? d[i+3] : 255 - (0.2126 * d[i] + 0.7152 * d[i+1] + 0.0722 * d[i+2]);
+    }
+    mx.putImageData(md, 0, 0);
+    const vec = isSvg ? svgVector(await f.text(), img) : null;
+    S.pt = { src, mask, vec, name: f.name || "point" }; S.tiles.clear();
+    $("ptThumb").src = url; $("ptThumb").hidden = false; $("ptEmpty").hidden = true;
+    $("ptMeta").textContent = `${S.pt.name}${vec ? " · vectoriel" : ""}`;
+    S.stitch = "perso"; $("persoOpts").hidden = false;
+    $("stitchSeg").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === "perso"));
+    if (S.view !== "brode") setView("brode");
+    schedule();
+  };
+  img.src = url;
 }
 
 /* ================= chargement ================= */
@@ -754,7 +861,7 @@ function makePng(){
 function makeSvg(){
   const cs = 10, L = layout(cs, S.view), P = svgPainter();
   paint(P, L);
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${f2(L.w)}" height="${f2(L.h)}" viewBox="0 0 ${f2(L.w)} ${f2(L.h)}">` +
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${f2(L.w)}" height="${f2(L.h)}" viewBox="0 0 ${f2(L.w)} ${f2(L.h)}">` +
     (P.defs.length ? `<defs>${P.defs.join("")}</defs>` : "") + P.out.join("") + `</svg>`;
 }
 const need = () => { if (!S.grid){ LBP.toast("Importez d'abord une image"); return false; } return true; };
@@ -785,7 +892,17 @@ function setView(v){
 }
 LBP.seg($("viewSeg"), setView);
 $("btnView").onclick = () => setView(S.view === "brode" ? "grille" : "brode");
-LBP.seg($("stitchSeg"), v => { S.stitch = v; schedule(); });
+LBP.seg($("stitchSeg"), v => {
+  S.stitch = v; $("persoOpts").hidden = v !== "perso";
+  if (v === "perso" && !S.pt) $("ptFile").click();
+  if (v === "perso" && S.view !== "brode") LBP.toast("Le point perso se voit dans la vue brodé");
+  schedule();
+});
+LBP.seg($("ptModeSeg"), v => { S.ptMode = v; schedule(); });
+$("btnPt").onclick = () => $("ptFile").click();
+$("ptFile").onchange = e => { if (e.target.files[0]) loadPoint(e.target.files[0]); e.target.value = ""; };
+$("ptSize").addEventListener("input", () => { showVal("ptSize"); schedule(); });
+$("transp").addEventListener("input", () => { $("frame").classList.toggle("nobg", $("transp").checked); schedule(); });
 LBP.seg($("toolSeg"), v => { S.tool = v; });
 $("diceG").onclick = () => randomize(["pts"]);
 $("diceC").onclick = () => randomize(["ncol", "dith"]);
@@ -801,8 +918,8 @@ const orig = $("btnOrig");
 orig.addEventListener("pointerdown", e => {
   e.preventDefault(); if (!S.img || !S.L) return;
   const c = $("out"), ctx = c.getContext("2d"), L = S.L;
-  ctx.fillStyle = S.view === "brode" ? $("toile").value : "#ffffff";
-  ctx.fillRect(L.ox, L.oy, S.W * L.cs, S.H * L.cs);
+  if ($("transp").checked) ctx.clearRect(L.ox, L.oy, S.W * L.cs, S.H * L.cs);
+  else { ctx.fillStyle = S.view === "brode" ? $("toile").value : "#ffffff"; ctx.fillRect(L.ox, L.oy, S.W * L.cs, S.H * L.cs); }
   ctx.drawImage(S.img, L.ox, L.oy, S.W * L.cs, S.H * L.cs);
 });
 ["pointerup", "pointerleave", "pointercancel"].forEach(ev => orig.addEventListener(ev, schedule));
