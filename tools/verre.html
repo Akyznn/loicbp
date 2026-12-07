@@ -91,11 +91,19 @@
         <option value="2">prisme (en biais)</option>
         <option value="3">arête (en pointe)</option>
         <option value="4">vague (doux)</option>
+        <option value="5" id="profRaw">relief brut (sans profil)</option>
       </select></div>
     <div id="items0"></div>
     <div class="ctl inline" id="sqRow"><input type="checkbox" id="square" checked><label for="square">Tuiles carrées</label></div>
     <div id="patBox" hidden>
-      <div class="ctl"><label for="patLod">Douceur du motif</label><span class="val" id="patLodV">1.5</span>
+      <div class="ctl wide"><label>Placement du motif</label></div>
+      <div class="seg" id="patModeSeg">
+        <button data-v="0" aria-pressed="true">répété</button>
+        <button data-v="1" aria-pressed="false">centré</button>
+      </div>
+      <div class="ctl" id="patSizeRow"><label for="patSize">Taille du motif</label><span class="val" id="patSizeV">80 %</span>
+        <input type="range" id="patSize" min="5" max="300" step="1" value="80"></div>
+      <div class="ctl"><label for="patLod">Douceur, largeur de l'arrondi</label><span class="val" id="patLodV">1.5</span>
         <input type="range" id="patLod" min="0" max="5" step=".1" value="1.5"></div>
       <div class="ctl inline"><input type="checkbox" id="patInv"><label for="patInv">Inverser le relief</label></div>
       <div class="btnrow"><button class="btn ghost" id="btnPatDel">supprimer ce motif</button></div>
@@ -104,7 +112,7 @@
       <button class="btn ghost" id="btnPatAdd">importer un motif</button>
       <input type="file" id="patFile" accept="image/*,.svg" hidden>
     </div>
-    <p class="hint">Un motif importé se lit comme une carte de relief : le clair est épais, le sombre est fin. Une image en niveaux de gris un peu floue donne le verre le plus propre. Le nombre de tuiles règle combien de fois il se répète sur la largeur.</p>
+    <p class="hint">Un motif importé se lit comme une carte de relief : le clair est épais, le sombre est fin. Le profil d'une tuile s'applique aussi au motif : ses formes deviennent bombées, creusées, biseautées… et la douceur règle la largeur de l'arrondi. « Relief brut » lit l'image telle quelle. Centré, 100 % = le motif entier dans l'image.</p>
   </section>
 
   <section class="grp">
@@ -137,9 +145,18 @@
     <h2>Aperçu &amp; export</h2>
     <div class="ctl wide"><label for="prev">Qualité de l'aperçu</label>
       <select id="prev"><option value="700">Rapide · 700 px</option><option value="1100" selected>Normale · 1100 px</option><option value="1600">Fine · 1600 px</option></select></div>
+    <div class="ctl wide"><label for="layer">Ce que j'exporte et copie</label>
+      <select id="layer">
+        <option value="0" selected>l'image finale</option>
+        <option value="1">la couche relief (niveaux de gris)</option>
+        <option value="2">la carte de déplacement (photoshop)</option>
+        <option value="3">la couche normales (normal map)</option>
+        <option value="4">la lumière seule (gris neutre)</option>
+      </select></div>
     <div class="ctl wide"><label for="expRes">Taille de l'export (côté long)</label>
-      <select id="expRes"><option value="1000">1000 px</option><option value="2000">2000 px</option><option value="3000" selected>3000 px</option><option value="4000">4000 px</option></select></div>
+      <select id="expRes"><option value="0">taille de l'image d'origine</option><option value="1000">1000 px</option><option value="2000">2000 px</option><option value="3000" selected>3000 px</option><option value="4000">4000 px</option></select></div>
     <p class="hint">Le rendu est calculé par la carte graphique : l'export reprend exactement l'aperçu, à la taille choisie (sans dépasser la taille de l'image d'origine × 2).</p>
+    <p class="hint">Les couches sortent toujours à la taille de l'image d'origine (4096 px max) pour se caler pixel pour pixel dans Photoshop. Lumière seule : calque en mode Incrustation ou Lumière tamisée. Relief : base pour un calque de style ou un masque. Carte de déplacement : enregistrez-la en .psd, puis Filtre › Déformation › Déplacement avec l'échelle indiquée dans le nom du fichier, « Adapter à la taille » et « Répéter les pixels du bord ».</p>
   </section>
   <div class="stats"><span>Aperçu <span id="stSize">—</span></span><span>Calcul <span id="stTime">—</span></span><span id="stWarn"></span></div>
 </aside>
@@ -237,7 +254,7 @@ const PRESETS = {
 };
 
 /* ================= état / DOM ================= */
-const S = { src:null, srcW:0, srcH:0, name:"", W:0, H:0, ready:false };
+const S = { src:null, srcW:0, srcH:0, origW:0, origH:0, name:"", W:0, H:0, ready:false, patMode:0 };
 const els = {};
 const PAT = { id:null, asp:1, ok:false };
 
@@ -282,17 +299,21 @@ function params(){
   P.seed = Math.max(1, Math.round(+$("seed").value) || 1);
   P.tint = hex2rgb($("tint").value); P.tintk = +$("tintk").value;
   P.patLod = +$("patLod").value; P.patInv = $("patInv").checked;
+  P.patMode = S.patMode; P.patSize = +$("patSize").value;
   return P;
 }
 
 /* visibilité des réglages selon le type */
 function syncUI(){
   const tv = $("type").value, t = tv.startsWith("p:") ? 6 : +tv;
-  $("profRow").hidden = [5, 6, 7].includes(t);
+  $("profRow").hidden = [5, 7].includes(t);
+  $("profRaw").hidden = t !== 6;
+  if (t !== 6 && $("prof").value === "5") $("prof").value = "0";
+  $("patSizeRow").hidden = S.patMode !== 1;
   $("sqRow").hidden = !(t === 1 || t === 5);
   $("rowsRow").hidden = !((t === 1 || t === 5) && !$("square").checked);
   $("stagRow").hidden = t !== 1;
-  $("colsRow").hidden = t === 7;
+  $("colsRow").hidden = t === 7 || (t === 6 && S.patMode === 1);
   $("curvRow").hidden = t === 7;
   $("angRow").hidden = t === 7;
   $("patBox").hidden = t !== 6;
@@ -309,7 +330,8 @@ void main(){ vUv = aP * .5 + .5; gl_Position = vec4(aP, 0., 1.); }`;
 const FS = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 o;
-uniform sampler2D uImg, uPat;
+uniform sampler2D uImg, uPat, uSdf;
+uniform float uBevel;
 uniform vec2 uPx;
 uniform float uAsp;
 uniform int uType, uProf, uOrig, uPatInv;
@@ -317,6 +339,7 @@ uniform float uCw, uCh, uAng, uCurv, uStag;
 uniform float uThick, uIor, uRelief, uFrostQ, uDisp, uSpec, uShine, uLight, uEdge, uEdgeW;
 uniform float uIrr, uDef, uDefSc, uSeed, uPatAsp, uPatLod, uLod;
 uniform vec3 uTint; uniform float uTintK;
+uniform int uPatMode, uOut; uniform float uPatSize;
 
 const float PI = 3.14159265;
 float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -347,10 +370,35 @@ vec2 prof(float t){
 float hWave(vec2 c){
   return .5 + .25 * sin(2. * PI * c.x + 1.2 * sin(PI * c.y * .7)) + .25 * sin(PI * c.y + .8 * sin(PI * c.x * .6));
 }
-float hPat(vec2 c){
-  vec2 p = vec2(c.x, c.y / uPatAsp);
+/* motif importé : luminance (répété ou centré une seule fois) */
+float patLum(vec2 q){
+  vec2 p;
+  if (uPatMode == 1){
+    p = vec2(q.x / uPatSize + .5, q.y / (uPatSize * uPatAsp) + .5);
+    if (p.x < 0. || p.y < 0. || p.x > 1. || p.y > 1.) return uPatInv == 1 ? 1. : 0.;
+  } else p = vec2(q.x / uCw, q.y / (uCw * uPatAsp));
   float l = dot(textureLod(uPat, p, uPatLod).rgb, vec3(.2126, .7152, .0722));
   return uPatInv == 1 ? 1. - l : l;
+}
+/* forme du motif : 0 dehors → 1 au cœur (à la distance « arrondi » du contour), via le champ de distance */
+float patShape(vec2 q){
+  vec2 p; float d;
+  if (uPatMode == 1){
+    p = vec2(q.x / uPatSize + .5, q.y / (uPatSize * uPatAsp) + .5);
+    d = (p.x < 0. || p.y < 0. || p.x > 1. || p.y > 1.) ? -1. : textureLod(uSdf, p, 0.).r;
+  } else d = textureLod(uSdf, vec2(q.x / uCw, q.y / (uCw * uPatAsp)), 0.).r;
+  if (uPatInv == 1) d = -d;
+  return clamp(d / uBevel, 0., 1.);
+}
+/* épaisseur du motif : relief brut (luminance) ou profil de tuile appliqué à la forme */
+float patH(vec2 q){
+  if (uProf == 5) return patLum(q) * (.05 + uCurv * .5);
+  return prof((patShape(q) - 1.) * .5).x;
+}
+float cellSz(){
+  if (uType == 7) return .15;
+  if (uType == 6 && uPatMode == 1) return uPatSize * .15;
+  return uCw;
 }
 
 struct G { vec2 s; float h; float e; vec2 id; };
@@ -405,10 +453,9 @@ G pat(vec2 q){
     float h0 = hWave(c), hx = hWave(c + vec2(e, 0.)), hy = hWave(c + vec2(0., e));
     g.h = h0 * a; g.s = vec2(hx - h0, (hy - h0) * uCw / uCh) / e * a;
   } else if (uType == 6){                            // motif importé
-    vec2 c = vec2(q.x / uCw, q.y / uCw);
-    float a = .05 + uCurv * .5, e = .004;
-    float h0 = hPat(c), hx = hPat(c + vec2(e, 0.)), hy = hPat(c + vec2(0., e));
-    g.h = h0 * a; g.s = vec2(hx - h0, hy - h0) / e * a;
+    float cs = cellSz(), eq = (uPatMode == 1 ? uPatSize : uCw) * .0015;
+    float h0 = patH(q), hx = patH(q + vec2(eq, 0.)), hy = patH(q + vec2(0., eq));
+    g.h = h0; g.s = vec2(hx - h0, hy - h0) * cs / eq;
   }
   return g;
 }
@@ -416,6 +463,8 @@ G pat(vec2 q){
 vec3 spectrum(float w){   // 0 = rouge, 1 = bleu
   return vec3(exp(-pow((w - .12) / .24, 2.)), exp(-pow((w - .5) / .2, 2.)), exp(-pow((w - .88) / .24, 2.)));
 }
+
+float gH; vec2 gOff; vec3 gN;   // relief, déplacement central, normale du dernier appel
 
 vec3 shade(vec2 uv, float rot){
   vec2 q = (uv - .5) * vec2(uAsp, 1.);
@@ -434,7 +483,9 @@ vec3 shade(vec2 uv, float rot){
     S += uDef * .35 * vec2(nx - n0, ny - n0) / e;
   }
   vec3 n = normalize(vec3(-S, 1.));
-  float cell = uType == 7 ? .15 : uCw;
+  float cell = cellSz();
+  vec3 r0 = refract(vec3(0., 0., -1.), n, 1. / uIor);
+  gOff = r0.xy / max(-r0.z, .25) * uThick * cell; gH = g.h; gN = n;
 
   vec3 acc = vec3(0.), ws = vec3(0.);
   const int N = 12;
@@ -447,7 +498,8 @@ vec3 shade(vec2 uv, float rot){
     vec2 jit = vec2(cos(fa), sin(fa)) * sqrt(fract(float(i) * .618034 + .31)) * uFrostQ;
     vec2 suv = (q + off + jit) / vec2(uAsp, 1.) + .5;
     vec3 wt = spectrum(w);
-    acc += textureLod(uImg, suv, uLod).rgb * wt; ws += wt;
+    vec3 smp = uOut == 4 ? vec3(.5) : textureLod(uImg, suv, uLod).rgb;
+    acc += smp * wt; ws += wt;
   }
   vec3 col = acc / ws;
 
@@ -469,17 +521,24 @@ vec3 shade(vec2 uv, float rot){
 
 void main(){
   if (uOrig == 1){ o = vec4(texture(uImg, vUv).rgb, 1.); return; }
+  if (uOut == 1 || uOut == 2){                       // couches en flottant, normalisées ensuite
+    shade(vUv, 0.);
+    o = uOut == 1 ? vec4(gH, gH, gH, 1.) : vec4(gOff.x / uPx.y, -gOff.y / uPx.y, 0., 1.);
+    return;
+  }
   float rot = hash12(gl_FragCoord.xy + uSeed) * 6.2832;
-  vec3 c = shade(vUv + uPx * vec2( .125,  .375), rot)
-         + shade(vUv + uPx * vec2(-.375,  .125), rot + 1.7)
-         + shade(vUv + uPx * vec2( .375, -.125), rot + 3.1)
-         + shade(vUv + uPx * vec2(-.125, -.375), rot + 4.6);
+  vec3 c = vec3(0.), nn = vec3(0.);
+  c += shade(vUv + uPx * vec2( .125,  .375), rot);       nn += gN;
+  c += shade(vUv + uPx * vec2(-.375,  .125), rot + 1.7); nn += gN;
+  c += shade(vUv + uPx * vec2( .375, -.125), rot + 3.1); nn += gN;
+  c += shade(vUv + uPx * vec2(-.125, -.375), rot + 4.6); nn += gN;
+  if (uOut == 3){ o = vec4(normalize(nn) * .5 + .5, 1.); return; }
   o = vec4(clamp(c * .25, 0., 1.), 1.);
 }`;
 
 const cv = $("out");
 const gl = cv.getContext("webgl2", { preserveDrawingBuffer:true, antialias:false, premultipliedAlpha:false });
-let prog = null, U = {}, srcTex = null, patTex = null, MAXTEX = 4096;
+let prog = null, U = {}, srcTex = null, patTex = null, sdfTex = null, MAXTEX = 4096;
 
 function initGL(){
   if (!gl) return false;
@@ -503,7 +562,11 @@ function initGL(){
   srcTex = gl.createTexture(); patTex = gl.createTexture();
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, patTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255,255,255,255]));
-  gl.uniform1i(U.uImg, 0); gl.uniform1i(U.uPat, 1);
+  sdfTex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, sdfTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, 1, 1, 0, gl.RED, gl.FLOAT, new Float32Array([1]));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.uniform1i(U.uImg, 0); gl.uniform1i(U.uPat, 1); if (U.uSdf) gl.uniform1i(U.uSdf, 3);
   return true;
 }
 function upload(tex, unit, source, wrap){
@@ -518,10 +581,20 @@ function upload(tex, unit, source, wrap){
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
 }
 
-function setUniforms(W, H, orig){
+function setUniforms(W, H, orig, mode){
   const P = params(), asp = W / H;
   const f = (n, v) => U[n] && gl.uniform1f(U[n], v), i = (n, v) => U[n] && gl.uniform1i(U[n], v);
-  i("uOrig", orig ? 1 : 0);
+  i("uOrig", orig ? 1 : 0); i("uOut", mode || 0);
+  i("uPatMode", P.patMode);
+  f("uPatSize", P.patSize / 100 * Math.min(asp, 1 / PAT.asp));
+  if (patTex){
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, patTex);
+    const wr = P.patMode === 1 ? gl.CLAMP_TO_EDGE : gl.REPEAT;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wr); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wr);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, sdfTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wr); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wr);
+  }
+  f("uBevel", .004 + P.patLod * .03);
   i("uType", P.type); i("uProf", P.prof);
   gl.uniform2f(U.uPx, 1 / W, 1 / H); f("uAsp", asp);
   const cw = asp / P.cols;
@@ -569,38 +642,71 @@ function render(orig){
   $("stTime").textContent = `${Math.max(1, Math.round(performance.now() - t0))} ms`;
 }
 
-/* rendu hors écran, par bandes (évite que le pilote coupe un calcul trop long) */
-async function renderTo(L){
+/* rendu hors écran, par bandes (évite que le pilote coupe un calcul trop long)
+   mode : 0 image finale · 1 relief · 2 déplacement · 3 normales · 4 lumière seule */
+async function renderTo(L, mode){
+  mode = mode || 0;
+  const flt = mode === 1 || mode === 2;
+  if (flt && !gl.getExtension("EXT_color_buffer_float")) throw new Error("float");
   let [W, H] = sizeFor(L);
-  const lim = Math.min(MAXTEX, Math.max(S.srcW, S.srcH) * 2);
+  const lim = mode ? Math.min(MAXTEX, 4096) : Math.min(MAXTEX, Math.max(S.srcW, S.srcH) * 2);
   if (Math.max(W, H) > lim){ const k = lim / Math.max(W, H); W = Math.round(W * k); H = Math.round(H * k); }
   const tex = gl.createTexture();
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, W, H);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, flt ? gl.RGBA32F : gl.RGBA8, W, H);
   const fb = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  const cleanup = () => { gl.disable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteTexture(tex); };
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE){ cleanup(); throw new Error(flt ? "float" : "fb"); }
   gl.viewport(0, 0, W, H);
   gl.useProgram(prog);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, srcTex);
+  setUniforms(W, H, false, mode);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, patTex);
-  setUniforms(W, H, false);
   gl.enable(gl.SCISSOR_TEST);
-  const band = 192;
+  const band = 192, nch = mode === 1 ? 1 : 2;
+  const fdata = flt ? new Float32Array(W * H * nch) : null, tmp = flt ? new Float32Array(W * band * 4) : null;
   for (let y = 0; y < H; y += band){
-    gl.scissor(0, y, W, Math.min(band, H - y));
+    const bh = Math.min(band, H - y);
+    gl.scissor(0, y, W, bh);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (flt){
+      gl.readPixels(0, y, W, bh, gl.RGBA, gl.FLOAT, tmp.subarray(0, W * bh * 4));
+      for (let j = 0, n = W * bh; j < n; j++){
+        const d = (y * W + j) * nch;
+        fdata[d] = tmp[j * 4]; if (nch === 2) fdata[d + 1] = tmp[j * 4 + 1];
+      }
+    }
     if ((y / band) % 6 === 5){ gl.finish(); busy(true, `Calcul de l'export · ${Math.round(y / H * 100)} %`); await tick(); }
   }
-  gl.disable(gl.SCISSOR_TEST);
-  const px = new Uint8Array(W * H * 4);
-  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.deleteFramebuffer(fb); gl.deleteTexture(tex);
   const c = document.createElement("canvas"); c.width = W; c.height = H;
-  const ctx = c.getContext("2d"), img = ctx.createImageData(W, H), row = W * 4;
-  for (let y = 0; y < H; y++) img.data.set(px.subarray((H - 1 - y) * row, (H - y) * row), y * row);
+  const ctx = c.getContext("2d"), img = ctx.createImageData(W, H), out = img.data, row = W * 4;
+  if (!flt){
+    const px = new Uint8Array(W * H * 4);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    for (let y = 0; y < H; y++) out.set(px.subarray((H - 1 - y) * row, (H - y) * row), y * row);
+  } else if (mode === 1){
+    let lo = Infinity, hi = -Infinity;
+    for (let j = 0; j < fdata.length; j++){ const v = fdata[j]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    const k = hi - lo > 1e-6 ? 255 / (hi - lo) : 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++){
+      const v = (fdata[(H - 1 - y) * W + x] - lo) * k, o = y * row + x * 4;
+      out[o] = out[o + 1] = out[o + 2] = v; out[o + 3] = 255;
+    }
+  } else {
+    let mx = 0;
+    for (let j = 0; j < fdata.length; j++){ const v = Math.abs(fdata[j]); if (v > mx) mx = v; }
+    const scale = Math.min(999, Math.max(1, Math.ceil(100 * mx / 127)));   // photoshop : 100 % = 128 px
+    const kk = 127 / (scale * 1.27);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++){
+      const d = ((H - 1 - y) * W + x) * 2, o = y * row + x * 4;
+      out[o] = 128 + fdata[d] * kk; out[o + 1] = 128 + fdata[d + 1] * kk; out[o + 2] = 128; out[o + 3] = 255;
+    }
+    c.psScale = scale;
+  }
   ctx.putImageData(img, 0, 0);
+  cleanup();
   schedule();
   return c;
 }
@@ -659,6 +765,7 @@ function currentLook(){
   L.type = $("type").value; L.prof = +$("prof").value; L.square = $("square").checked;
   L.seed = +$("seed").value; L.tint = $("tint").value; L.tintk = +$("tintk").value;
   L.patLod = +$("patLod").value; L.patInv = $("patInv").checked;
+  L.patMode = S.patMode; L.patSize = +$("patSize").value;
   return L;
 }
 function applyLook(L){
@@ -671,6 +778,8 @@ function applyLook(L){
   $("tintk").value = L.tintk || 0; $("tintkV").textContent = (+$("tintk").value).toFixed(2);
   if (L.patLod !== undefined){ $("patLod").value = L.patLod; $("patLodV").textContent = (+L.patLod).toFixed(1); }
   $("patInv").checked = !!L.patInv;
+  setPatMode(L.patMode || 0);
+  if (L.patSize){ $("patSize").value = L.patSize; $("patSizeV").textContent = L.patSize + " %"; }
   onType();
 }
 function renderPresets(){
@@ -733,9 +842,48 @@ function loadPattern(id){
   img.onload = () => {
     if (PAT.id !== id) return;
     upload(patTex, gl.TEXTURE1, img, gl.REPEAT);
+    buildSdf(img);
     PAT.asp = img.naturalHeight / img.naturalWidth; PAT.ok = true; schedule();
   };
   img.src = data;
+}
+/* champ de distance signé du motif (positif dedans), en largeurs de motif : Felzenszwalb 2 passes */
+function edt(grid, W, H){
+  const n = Math.max(W, H), f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
+  const pass = (len) => {
+    let k = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+    for (let q = 1; q < len; q++){
+      let s = ((f[q] + q*q) - (f[v[k]] + v[k]*v[k])) / (2*q - 2*v[k]);
+      while (s <= z[k]){ k--; s = ((f[q] + q*q) - (f[v[k]] + v[k]*v[k])) / (2*q - 2*v[k]); }
+      k++; v[k] = q; z[k] = s; z[k+1] = Infinity;
+    }
+    k = 0;
+    for (let q = 0; q < len; q++){ while (z[k+1] < q) k++; d[q] = (q - v[k]) * (q - v[k]) + f[v[k]]; }
+  };
+  for (let x = 0; x < W; x++){ for (let y = 0; y < H; y++) f[y] = grid[y*W + x]; pass(H); for (let y = 0; y < H; y++) grid[y*W + x] = d[y]; }
+  for (let y = 0; y < H; y++){ for (let x = 0; x < W; x++) f[x] = grid[y*W + x]; pass(W); for (let x = 0; x < W; x++) grid[y*W + x] = d[x]; }
+  return grid;
+}
+function buildSdf(img){
+  const W = img.naturalWidth, H = img.naturalHeight, N = W * H, INF = 1e20;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d", { willReadFrequently:true }); x.drawImage(img, 0, 0);
+  const px = x.getImageData(0, 0, W, H).data;
+  const inside = new Uint8Array(N), toIn = new Float64Array(N), toOut = new Float64Array(N);
+  for (let i = 0; i < N; i++){
+    const l = (px[i*4]*.2126 + px[i*4+1]*.7152 + px[i*4+2]*.0722) / 255;
+    inside[i] = l >= .5 ? 1 : 0;
+    toIn[i] = inside[i] ? 0 : INF; toOut[i] = inside[i] ? INF : 0;
+  }
+  edt(toIn, W, H); edt(toOut, W, H);
+  const out = new Float32Array(N);
+  for (let r = 0; r < H; r++) for (let q = 0; q < W; q++){
+    const i = r * W + q, o = (H - 1 - r) * W + q;                     // retourné comme les autres textures
+    const dpx = inside[i] ? Math.sqrt(toOut[i]) - .5 : -(Math.sqrt(toIn[i]) - .5);
+    out[o] = Math.max(-4, Math.min(4, dpx / W));
+  }
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, sdfTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, W, H, 0, gl.RED, gl.FLOAT, out);
 }
 function onType(){
   const v = $("type").value;
@@ -757,7 +905,7 @@ $("patFile").onchange = async e => {
     if (!lsSet(PATKEY + id, data)){ toast("Stockage plein : supprimez un motif"); return; }
     const name = f.name.replace(/\.[^.]+$/, "").slice(0, 30) || "motif";
     STORE.patterns.push({ id, name }); persist();
-    renderTypes(); $("type").value = "p:" + id; PAT.id = null; onType();
+    renderTypes(); $("type").value = "p:" + id; $("prof").value = "5"; PAT.id = null; onType();
     toast(`Motif « ${name} » ajouté`);
   } catch { toast("Image de motif illisible"); }
 };
@@ -824,7 +972,7 @@ function setImage(img, name){
   const x = c.getContext("2d"); x.fillStyle = "#fdfdfd"; x.fillRect(0, 0, c.width, c.height);   // transparence → fond clair
   x.imageSmoothingQuality = "high"; x.drawImage(img, 0, 0, c.width, c.height);
   upload(srcTex, gl.TEXTURE0, c, gl.MIRRORED_REPEAT);
-  S.srcW = c.width; S.srcH = c.height; S.name = name || "image"; S.ready = true;
+  S.srcW = c.width; S.srcH = c.height; S.origW = iw; S.origH = ih; S.name = name || "image"; S.ready = true;
   $("thumb").src = c.toDataURL("image/jpeg", .7); $("thumb").hidden = false; $("thumbEmpty").hidden = true;
   $("srcMeta").textContent = `${S.name} · ${iw}×${ih} px`;
   $("empty").hidden = true; $("frame").hidden = false;
@@ -925,24 +1073,33 @@ window.addEventListener("keydown", e => {
 
 /* ================= exports ================= */
 function baseName(){ return (S.name || "verre").replace(/\.[^.]+$/, "").replace(/[^\w\-]+/g, "_").slice(0, 40) || "verre"; }
+const LAYER_NAMES = ["verre", "relief", "deplacement", "normales", "lumiere"];
 async function makePng(){
+  const mode = +$("layer").value, origL = Math.max(S.origW, S.origH);
+  const L = mode ? origL : (+$("expRes").value || origL);
   busy(true, "Calcul de l'export…"); await tick();
   try {
-    const c = await renderTo(+$("expRes").value);
+    const c = await renderTo(L, mode);
     const b = await new Promise(ok => c.toBlob(ok, "image/png"));
     busy(false);
     if (!b) throw 0;
-    return Object.assign(b, { W:c.width, H:c.height });
-  } catch (e) { busy(false); toast("Mémoire insuffisante : baissez la taille de l'export"); throw e; }
+    let tag = `verre-${LAYER_NAMES[mode]}`;
+    if (mode === 2){ tag += `-echelle-${c.psScale}`; toast(`Déplacement Photoshop : échelle ${c.psScale} % en horizontal et en vertical`); }
+    return Object.assign(b, { W:c.width, H:c.height, tag });
+  } catch (e) {
+    busy(false);
+    toast(e && e.message === "float" ? "Ce navigateur ne sait pas exporter cette couche" : "Mémoire insuffisante : baissez la taille de l'export");
+    throw e;
+  }
 }
 $("btnPng").onclick = () => {
   if (!S.ready){ toast("Importez d'abord une image"); return; }
-  makePng().then(b => download(b, `${baseName()}-verre-${b.W}x${b.H}.png`), () => {});
+  makePng().then(b => download(b, `${baseName()}-${b.tag}-${b.W}x${b.H}.png`), () => {});
 };
 $("btnCopy").onclick = () => {
   if (!S.ready){ toast("Importez d'abord une image"); return; }
   const l = LB();
-  if (l && l.copy) l.copy({ "image/png": makePng() }, "Image copiée : ⌘V dans Illustrator");
+  if (l && l.copy) l.copy({ "image/png": makePng() }, +$("layer").value ? "Couche copiée : ⌘V dans Photoshop" : "Image copiée : ⌘V dans Illustrator");
 };
 $("expRes").addEventListener("change", () => {
   $("stWarn").textContent = +$("expRes").value >= 4000 ? "Export 4000 px : quelques secondes." : "";
@@ -957,6 +1114,20 @@ orig.addEventListener("pointerdown", e => { e.preventDefault(); if (S.ready) ren
 buildPanel();
 ["prof", "square", "seed", "tint", "patInv", "prev"].forEach(id => $(id).addEventListener("input", schedule));
 $("tintk").addEventListener("input", () => { $("tintkV").textContent = (+$("tintk").value).toFixed(2); schedule(); });
+function setPatMode(v){
+  S.patMode = +v;
+  [...$("patModeSeg").children].forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.v === S.patMode)));
+}
+$("patModeSeg").addEventListener("click", e => {
+  const b = e.target.closest("button[data-v]"); if (!b) return;
+  setPatMode(b.dataset.v); schedule();
+});
+$("patSize").addEventListener("input", () => { $("patSizeV").textContent = $("patSize").value + " %"; schedule(); });
+$("layer").addEventListener("change", () => {
+  const m = +$("layer").value;
+  $("btnPng").dataset.label = m ? "Exporter la couche en PNG" : "Exporter en PNG";
+  $("btnCopy").dataset.label = m ? "Copier la couche" : "Copier le résultat";
+});
 $("patLod").addEventListener("input", () => { $("patLodV").textContent = (+$("patLod").value).toFixed(1); schedule(); });
 const pick = () => $("file").click();
 $("btnPick").onclick = $("btnPick2").onclick = pick;
