@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>lbp — points de croix</title>
+<script src="../analytics.js"></script>
+<script src="../gate.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Piazzolla:ital@0;1&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/lbp-shell.css">
+<style>
+/* Styles propres à l'outil uniquement. Tout le reste vient de lbp-shell.css. */
+.frame{position:relative}
+#out{touch-action:none}
+#hov{position:absolute;pointer-events:none;outline:1px dashed var(--blue);outline-offset:0;background:rgba(42,61,255,.12)}
+.pal{display:flex;flex-direction:column;gap:2px;margin:6px 0 8px;max-height:260px;overflow:auto;padding:2px}
+.pr{display:grid;grid-template-columns:22px 24px 1fr auto;align-items:center;gap:10px;padding:4px 6px;border-radius:3px;cursor:pointer}
+.pr:hover{background:rgba(15,15,15,.05)}
+.pr.on{background:rgba(42,61,255,.1);box-shadow:inset 0 0 0 1px var(--blue)}
+.pr .sy{width:22px;height:22px;display:grid;place-items:center;background:#fff;border-radius:2px;box-shadow:0 0 0 1px var(--line)}
+.pr .sy svg{width:18px;height:18px}
+.pr input{-webkit-appearance:none;appearance:none;width:22px;height:22px;border:0;border-radius:50%;padding:0;background:none;box-shadow:0 0 0 1px var(--line)}
+.pr input::-webkit-color-swatch-wrapper{padding:0}
+.pr input::-webkit-color-swatch{border:0;border-radius:50%}
+.pr input::-moz-color-swatch{border:0;border-radius:50%}
+.pr .hx{font-family:var(--allo);font-variation-settings:"ROND" 20;font-size:13px}
+.pr .ct{font-family:var(--allo);font-variation-settings:"ROND" 20;font-size:12px;opacity:.55;font-variant-numeric:tabular-nums}
+.btnrow{display:flex;gap:6px;margin:6px 0}
+.btnrow .btn{flex:1;padding-left:.6em;padding-right:.6em}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <h1 data-ants>points de croix</h1>
+  <p>image, grille, broderie</p>
+</header>
+<a class="back" href="../toolbox.html" data-umami-event="retour-toolbox">← toolbox</a>
+
+<main class="stage" id="view">
+  <div class="sheet">
+    <div class="frame" id="frame" hidden><canvas id="out"></canvas><div id="hov" hidden></div></div>
+    <div class="empty" id="empty">
+      <svg aria-hidden="true"><rect class="rb" x=".5" y=".5" width="99%" height="99%"/><rect class="rw" x=".5" y=".5" width="99%" height="99%"/></svg>
+      <b>Déposez une image</b>
+      <p>un PNG, un JPEG ou un SVG… ou collez-la avec ⌘V</p>
+      <div class="row">
+        <button class="btn" id="btnPick2">Choisir un fichier</button>
+        <button class="btn ghost" id="btnDemo" data-umami-event="pdc-demo">Essayer la démo</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<aside class="panel" aria-label="Réglages">
+  <section class="grp">
+    <h2>Source</h2>
+    <div class="thumb">
+      <div class="box"><img id="thumb" alt="" hidden><span id="thumbEmpty" style="opacity:.35">+</span></div>
+      <div class="meta" id="srcMeta">Aucune image</div>
+    </div>
+  </section>
+
+  <section class="grp">
+    <h2>Vue</h2>
+    <div class="seg" id="viewSeg">
+      <button data-v="brode" aria-pressed="true">Brodé</button>
+      <button data-v="grille" aria-pressed="false">Grille à broder</button>
+    </div>
+    <div id="grilleOpts" hidden>
+      <div class="ctl wide"><label for="cases">Cases de la grille</label>
+        <select id="cases">
+          <option value="both">Couleurs et symboles</option>
+          <option value="sym">Symboles seuls</option>
+          <option value="col">Couleurs seules</option>
+        </select></div>
+      <div class="ctl inline"><input type="checkbox" id="legend" checked><label for="legend">Légende des fils</label></div>
+    </div>
+  </section>
+
+  <section class="grp">
+    <h2>Grille
+      <button class="dice" id="diceG" title="Randomiser ce groupe" aria-label="Randomiser ce groupe">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#fff" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1" fill="#fff"/><circle cx="15" cy="15" r="1" fill="#fff"/><circle cx="12" cy="12" r="1" fill="#fff"/></svg>
+      </button>
+    </h2>
+    <div class="ctl"><label for="pts">Points en largeur</label><span class="val" id="ptsV"></span>
+      <input type="range" id="pts" min="16" max="250" step="1" value="80"></div>
+    <div class="ctl wide"><label for="aida">Toile</label>
+      <select id="aida">
+        <option value="11">Aida 11 (4,3 points/cm)</option>
+        <option value="14" selected>Aida 14 (5,5 points/cm)</option>
+        <option value="16">Aida 16 (6,3 points/cm)</option>
+        <option value="18">Aida 18 (7,1 points/cm)</option>
+      </select></div>
+    <div class="swatches">
+      <label class="sw"><input type="color" id="toile" value="#f6f3ec"> Couleur de la toile</label>
+    </div>
+  </section>
+
+  <section class="grp">
+    <h2>Couleurs
+      <button class="dice" id="diceC" title="Randomiser ce groupe" aria-label="Randomiser ce groupe">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#fff" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1" fill="#fff"/><circle cx="15" cy="15" r="1" fill="#fff"/><circle cx="12" cy="12" r="1" fill="#fff"/></svg>
+      </button>
+    </h2>
+    <div class="ctl"><label for="ncol">Nombre de couleurs</label><span class="val" id="ncolV"></span>
+      <input type="range" id="ncol" min="2" max="40" step="1" value="12"></div>
+    <div class="ctl"><label for="dith">Tramage</label><span class="val" id="dithV"></span>
+      <input type="range" id="dith" min="0" max="1" step="0.05" value="0"></div>
+    <div class="ctl inline"><input type="checkbox" id="white" checked><label for="white">Le blanc reste de la toile</label></div>
+    <div class="ctl inline"><input type="checkbox" id="iso"><label for="iso">Supprimer les points isolés</label></div>
+    <div class="pal" id="pal"></div>
+    <div class="btnrow"><button class="btn ghost" id="btnAddCol">+ couleur</button></div>
+    <p class="hint">Cliquez sur une couleur pour la peindre, sur sa pastille pour la changer.</p>
+  </section>
+
+  <section class="grp">
+    <h2>Points</h2>
+    <div class="seg" id="stitchSeg">
+      <button data-v="cross" aria-pressed="true">Croix</button>
+      <button data-v="half" aria-pressed="false">Demi-point</button>
+    </div>
+    <div class="ctl wide"><label for="contour">Point arrière (contours)</label>
+      <select id="contour">
+        <option value="none">Aucun</option>
+        <option value="sil">Silhouette</option>
+        <option value="all">Entre toutes les couleurs</option>
+      </select></div>
+    <div class="swatches">
+      <label class="sw"><input type="color" id="cfil" value="#0f0f0f"> Fil de contour</label>
+    </div>
+  </section>
+
+  <section class="grp">
+    <h2>Retouche</h2>
+    <div class="seg" id="toolSeg">
+      <button data-v="brush" aria-pressed="true">Pinceau</button>
+      <button data-v="erase" aria-pressed="false">Gomme</button>
+      <button data-v="pick" aria-pressed="false">Pipette</button>
+      <button data-v="fill" aria-pressed="false">Seau</button>
+    </div>
+    <div class="ctl"><label for="brush">Taille</label><span class="val" id="brushV"></span>
+      <input type="range" id="brush" min="1" max="8" step="1" value="1"></div>
+    <div class="btnrow">
+      <button class="btn ghost" id="btnUndo">Annuler</button>
+      <button class="btn ghost" id="btnRedo">Rétablir</button>
+    </div>
+    <p class="hint">Peignez directement sur l'aperçu. ⌘Z annule, ⇧⌘Z rétablit. Changer la grille ou les couleurs recalcule le motif.</p>
+  </section>
+
+  <section class="grp">
+    <h2>Export</h2>
+    <div class="ctl wide"><label for="expRes">Taille de l'export PNG (côté long)</label>
+      <select id="expRes"><option value="2000">2000 px</option><option value="4000" selected>4000 px</option><option value="6000">6000 px</option></select></div>
+    <p class="hint">PNG et SVG exportent la vue affichée : brodé ou grille à broder.</p>
+  </section>
+  <div class="stats"><span id="stGrid">—</span><span id="stPts"></span><span id="stCm"></span><span id="stTime"></span></div>
+</aside>
+
+<nav class="dock" aria-label="Actions">
+  <button class="di" id="btnPick" data-label="Importer" data-umami-event="pdc-import">
+    <svg viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 14v4.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V14"/></svg></button>
+  <button class="di" id="btnPaste" data-label="Coller (⌘V)" data-umami-event="pdc-coller">
+    <svg viewBox="0 0 24 24"><rect x="5.5" y="5" width="13" height="16" rx="2"/><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1M9 11h6M9 15h4"/></svg></button>
+  <button class="di hide-s" id="btnRandAll" data-label="Tout randomiser" data-umami-event="pdc-random">
+    <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r=".9" fill="#0f0f0f"/><circle cx="15" cy="15" r=".9" fill="#0f0f0f"/><circle cx="15" cy="9" r=".9" fill="#0f0f0f"/><circle cx="9" cy="15" r=".9" fill="#0f0f0f"/><circle cx="12" cy="12" r=".9" fill="#0f0f0f"/></svg></button>
+  <button class="di hide-s" id="btnView" data-label="Vue : brodé">
+    <svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/><rect x="3" y="3" width="18" height="18" rx="2"/></svg></button>
+  <button class="di" id="btnOrig" data-label="Maintenir : original">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="#0f0f0f"/></svg></button>
+  <span class="sep"></span>
+  <button class="di" id="btnCopy" data-label="Copier le résultat" data-umami-event="pdc-copier">
+    <svg viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6A2 2 0 0 0 13.5 4H6A2 2 0 0 0 4 6v7.5a2 2 0 0 0 2 2h2.5"/></svg></button>
+  <button class="di key" id="btnPng" data-label="Exporter en PNG" data-umami-event="pdc-png">PNG</button>
+  <button class="di" id="btnSvg" data-label="Exporter en SVG" data-umami-event="pdc-svg">SVG</button>
+</nav>
+<input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" hidden>
+
+<script src="/assets/lbp-shell.js"></script>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const slug = "points-de-croix";
+const INK = "#0f0f0f";
+const S = {
+  img: null, name: "",
+  W: 0, H: 0, grid: null, pal: [],          // grid : Int16Array, -1 = toile nue ; pal : [[r,g,b], …]
+  view: "brode", stitch: "cross", tool: "brush", cur: 0,
+  edited: false, undo: [], redo: [], L: null,
+};
+
+/* ================= utilitaires couleur ================= */
+const hex = c => "#" + c.map(v => v.toString(16).padStart(2, "0")).join("");
+const unhex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+const lum = c => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+const contrast = c => lum(c) > 0.55 ? INK : "#ffffff";
+const lin = v => (v /= 255) <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+const fl = t => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+function lab(r, g, b){
+  r = lin(r); g = lin(g); b = lin(b);
+  const x = fl((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+  const y = fl(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  const z = fl((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+function rng(seed){ return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function hash(i){ let h = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0; }
+const f2 = v => Math.round(v * 100) / 100;
+const nfr = n => n.toLocaleString("fr-FR");
+
+/* ================= réglages ================= */
+const SLIDERS = {
+  pts:   { fmt: v => `${v} × ${S.img ? gridH(v) : "—"}`, rnd: [40, 140] },
+  ncol:  { fmt: v => `${v}`, rnd: [4, 24] },
+  dith:  { fmt: v => `${Math.round(v * 100)} %`, rnd: [0, 1] },
+  brush: { fmt: v => `${v} pt`, rnd: [1, 1] },
+};
+const showVal = id => { $(id + "V").textContent = SLIDERS[id].fmt(+$(id).value); };
+function randomize(ids){
+  ids.forEach(id => {
+    const el = $(id), [a, b] = SLIDERS[id].rnd, step = +el.step;
+    el.value = Math.round((a + Math.random() * (b - a)) / step) * step; showVal(id);
+  });
+  scheduleGen();
+}
+function gridH(W){
+  const iw = S.img.naturalWidth || S.img.width, ih = S.img.naturalHeight || S.img.height;
+  return Math.min(400, Math.max(1, Math.round(W * ih / iw)));
+}
+
+/* ================= génération du motif ================= */
+function kmeans(labs, rgbs, n, k){
+  const R = rng(7), C = [], d2 = new Float32Array(n).fill(Infinity);
+  let first = Math.floor(R() * n);
+  C.push([labs[first*3], labs[first*3+1], labs[first*3+2]]);
+  while (C.length < k){                                   // k-means++
+    const c = C[C.length - 1]; let sum = 0;
+    for (let i = 0; i < n; i++){
+      const a = labs[i*3] - c[0], b = labs[i*3+1] - c[1], e = labs[i*3+2] - c[2], d = a*a + b*b + e*e;
+      if (d < d2[i]) d2[i] = d; sum += d2[i];
+    }
+    if (sum <= 0) break;
+    let r = R() * sum, i = 0;
+    for (; i < n - 1; i++){ r -= d2[i]; if (r <= 0) break; }
+    C.push([labs[i*3], labs[i*3+1], labs[i*3+2]]);
+  }
+  const K = C.length, as = new Int32Array(n);
+  let acc;
+  for (let it = 0; it < 12; it++){
+    acc = Array.from({ length: K }, () => [0, 0, 0, 0, 0, 0, 0]);
+    for (let i = 0; i < n; i++){
+      let best = 0, bd = Infinity;
+      for (let j = 0; j < K; j++){
+        const c = C[j], a = labs[i*3] - c[0], b = labs[i*3+1] - c[1], e = labs[i*3+2] - c[2], d = a*a + b*b + e*e;
+        if (d < bd){ bd = d; best = j; }
+      }
+      as[i] = best; const s = acc[best];
+      s[0] += labs[i*3]; s[1] += labs[i*3+1]; s[2] += labs[i*3+2];
+      s[3] += rgbs[i*3]; s[4] += rgbs[i*3+1]; s[5] += rgbs[i*3+2]; s[6]++;
+    }
+    acc.forEach((s, j) => { if (s[6]) C[j] = [s[0]/s[6], s[1]/s[6], s[2]/s[6]]; });
+  }
+  return acc.filter(s => s[6]).map(s => [Math.round(s[3]/s[6]), Math.round(s[4]/s[6]), Math.round(s[5]/s[6])]);
+}
+
+function generate(){
+  const W = +$("pts").value, H = gridH(W);
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d", { willReadFrequently: true });
+  x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high";
+  x.drawImage(S.img, 0, 0, W, H);
+  const d = x.getImageData(0, 0, W, H).data, N = W * H;
+  const grid = new Int16Array(N).fill(-1), on = new Uint8Array(N);
+  const keepWhite = !$("white").checked;
+  const idx = [];
+  for (let i = 0; i < N; i++){
+    if (d[i*4+3] < 128) continue;
+    if (!keepWhite){
+      const L = lab(d[i*4], d[i*4+1], d[i*4+2]);
+      if (L[0] > 92 && Math.hypot(L[1], L[2]) < 7) continue;
+    }
+    on[i] = 1; idx.push(i);
+  }
+  let pal = [];
+  if (idx.length){
+    const n = idx.length, labs = new Float32Array(n * 3), rgbs = new Float32Array(n * 3);
+    idx.forEach((p, i) => {
+      const L = lab(d[p*4], d[p*4+1], d[p*4+2]);
+      labs[i*3] = L[0]; labs[i*3+1] = L[1]; labs[i*3+2] = L[2];
+      rgbs[i*3] = d[p*4]; rgbs[i*3+1] = d[p*4+1]; rgbs[i*3+2] = d[p*4+2];
+    });
+    pal = kmeans(labs, rgbs, n, Math.min(+$("ncol").value, n));
+    const pl = pal.map(c => lab(...c));
+    const near = (r, g, b) => {
+      const L = lab(Math.max(0, Math.min(255, r)), Math.max(0, Math.min(255, g)), Math.max(0, Math.min(255, b)));
+      let best = 0, bd = Infinity;
+      for (let j = 0; j < pl.length; j++){
+        const a = L[0] - pl[j][0], u = L[1] - pl[j][1], v = L[2] - pl[j][2], e = a*a + u*u + v*v;
+        if (e < bd){ bd = e; best = j; }
+      }
+      return best;
+    };
+    const k = +$("dith").value, buf = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++){ buf[i*3] = d[i*4]; buf[i*3+1] = d[i*4+1]; buf[i*3+2] = d[i*4+2]; }
+    const push = (xx, yy, er, w) => {
+      if (xx < 0 || xx >= W || yy >= H) return; const j = yy * W + xx; if (!on[j]) return;
+      buf[j*3] += er[0] * w; buf[j*3+1] += er[1] * w; buf[j*3+2] += er[2] * w;
+    };
+    for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++){
+      const i = y * W + xx; if (!on[i]) continue;
+      const r = buf[i*3], g = buf[i*3+1], b = buf[i*3+2], j = near(r, g, b);
+      grid[i] = j;
+      if (k > 0){
+        const er = [(r - pal[j][0]) * k, (g - pal[j][1]) * k, (b - pal[j][2]) * k];
+        push(xx+1, y, er, 7/16); push(xx-1, y+1, er, 3/16); push(xx, y+1, er, 5/16); push(xx+1, y+1, er, 1/16);
+      }
+    }
+    if ($("iso").checked){
+      const src = grid.slice();
+      for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++){
+        const i = y * W + xx, v = src[i]; if (v < 0) continue;
+        const cnt = new Map(); let alone = true;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++){
+          if (!dx && !dy) continue;
+          const X = xx + dx, Y = y + dy;
+          const u = X < 0 || Y < 0 || X >= W || Y >= H ? -1 : src[Y * W + X];
+          if (u === v) alone = false;
+          cnt.set(u, (cnt.get(u) || 0) + 1);
+        }
+        if (alone){ let bv = -1, bc = -1; cnt.forEach((c, u) => { if (c > bc){ bc = c; bv = u; } }); grid[i] = bv; }
+      }
+    }
+    // tri par fréquence : les symboles les plus lisibles vont aux couleurs les plus utilisées
+    const counts = new Array(pal.length).fill(0);
+    grid.forEach(v => { if (v >= 0) counts[v]++; });
+    const order = pal.map((_, i) => i).filter(i => counts[i]).sort((a, b) => counts[b] - counts[a]);
+    const remap = new Int16Array(pal.length).fill(-1); order.forEach((o, i) => remap[o] = i);
+    for (let i = 0; i < N; i++) if (grid[i] >= 0) grid[i] = remap[grid[i]];
+    pal = order.map(o => pal[o]);
+  }
+  S.W = W; S.H = H; S.grid = grid; S.pal = pal;
+  S.cur = Math.min(S.cur, pal.length - 1); if (S.cur < 0) S.cur = 0;
+}
+
+/* ================= symboles de la grille ================= */
+const SQ = [[2.5,2.5],[7.5,2.5],[7.5,7.5],[2.5,7.5]];
+const SHAPES = [
+  [{c:[5,5,3],f:1}], [{p:SQ,z:1,f:1}], [{p:[[5,1.8],[8.4,8],[1.6,8]],z:1,f:1}],
+  [{p:[[2.4,2.4],[7.6,7.6]]},{p:[[7.6,2.4],[2.4,7.6]]}], [{c:[5,5,3]}], [{p:SQ,z:1}],
+  [{p:[[5,1.8],[5,8.2]]},{p:[[1.8,5],[8.2,5]]}], [{p:[[5,1.6],[8.4,5],[5,8.4],[1.6,5]],z:1,f:1}],
+  [{p:[[5,1.8],[8.4,8],[1.6,8]],z:1}], [{p:[[2.2,7.8],[7.8,2.2]]}], [{c:[5,5,3]},{c:[5,5,1.1],f:1}],
+  [{p:[[1.6,2],[8.4,2],[5,8.2]],z:1,f:1}], [{p:[[5,1.6],[8.4,5],[5,8.4],[1.6,5]],z:1}],
+  [{p:[[2,3.8],[8,3.8]]},{p:[[2,6.2],[8,6.2]]}], [{p:SQ,z:1},{p:[[2.5,2.5],[2.5,7.5],[7.5,7.5]],z:1,f:1}],
+  [{p:[[2.2,2.2],[7.8,7.8]]}], [{p:[[5,1.8],[5,8.2]]},{p:[[2.2,3.4],[7.8,6.6]]},{p:[[7.8,3.4],[2.2,6.6]]}],
+  [{c:[5,5,1.6],f:1}], [{p:[[3.8,2],[3.8,8]]},{p:[[6.2,2],[6.2,8]]}], [{p:[[2,2.6],[8,2.6]]},{p:[[5,2.6],[5,8]]}],
+  [{p:[[1.6,2],[8.4,2],[5,8.2]],z:1}], [{p:[[2.6,2],[2.6,7.6],[8,7.6]]}], [{c:[5,5,3]},{p:[[2.9,7.1],[7.1,2.9]]}],
+  [{p:SQ,z:1},{p:[[2.5,2.5],[7.5,7.5]]},{p:[[7.5,2.5],[2.5,7.5]]}],
+];
+const GLYPHS = "123456789abcdefghkmnpqrstuvwxyz";
+const MAXCOL = SHAPES.length + GLYPHS.length;
+// chemins d'un symbole dans une case (x, y, côté s) : { f: remplissage, s: trait } ou { g: glyphe }
+function symD(k, x, y, s){
+  if (k >= SHAPES.length) return { g: GLYPHS[k - SHAPES.length] || "?" };
+  const t = s / 10; let F = "", T = "";
+  SHAPES[k].forEach(p => {
+    let d;
+    if (p.c){ const cx = x + p.c[0]*t, cy = y + p.c[1]*t, r = p.c[2]*t;
+      d = `M${f2(cx-r)} ${f2(cy)}a${f2(r)} ${f2(r)} 0 1 0 ${f2(2*r)} 0a${f2(r)} ${f2(r)} 0 1 0 ${f2(-2*r)} 0Z`; }
+    else d = p.p.map((q, i) => `${i ? "L" : "M"}${f2(x + q[0]*t)} ${f2(y + q[1]*t)}`).join("") + (p.z ? "Z" : "");
+    if (p.f) F += d; else T += d;
+  });
+  return { f: F, s: T };
+}
+function symSvg(k){
+  const r = symD(k, 0, 0, 10);
+  if (r.g) return `<svg viewBox="0 0 10 10"><text x="5" y="5.4" text-anchor="middle" dominant-baseline="central" font-family="Allo, system-ui, sans-serif" font-weight="600" font-size="7" fill="${INK}">${r.g}</text></svg>`;
+  return `<svg viewBox="0 0 10 10">${r.f ? `<path d="${r.f}" fill="${INK}"/>` : ""}${r.s ? `<path d="${r.s}" fill="none" stroke="${INK}" stroke-width=".9" stroke-linecap="round" stroke-linejoin="round"/>` : ""}</svg>`;
+}
+
+/* ================= peintres : canvas et svg partagent les mêmes chemins ================= */
+function canvasPainter(ctx){
+  const P = {
+    rect(x, y, w, h, c){ ctx.fillStyle = c; ctx.fillRect(x, y, w, h); },
+    fill(d, c, op = 1){ if (!d) return; ctx.globalAlpha = op; ctx.fillStyle = c; ctx.fill(new Path2D(d)); ctx.globalAlpha = 1; },
+    stroke(d, c, w, op = 1, dash = null, cap = "round"){
+      if (!d) return; ctx.globalAlpha = op; ctx.strokeStyle = c; ctx.lineWidth = w; ctx.lineCap = cap; ctx.lineJoin = "round";
+      ctx.setLineDash(dash || []); ctx.stroke(new Path2D(d)); ctx.setLineDash([]); ctx.globalAlpha = 1;
+    },
+    text(s, x, y, size, c, align = "center"){
+      ctx.fillStyle = c; ctx.font = `500 ${size}px Allo, system-ui, sans-serif`;
+      ctx.textAlign = align; ctx.textBaseline = "middle"; ctx.fillText(s, x, y);
+    },
+    toile(L, color, hole){
+      P.rect(0, 0, L.w, L.h, color);
+      const cs = L.cs, hs = cs * .17; let d = "";
+      const i0 = Math.ceil(-L.ox / cs), i1 = Math.floor((L.w - L.ox) / cs), j0 = Math.ceil(-L.oy / cs), j1 = Math.floor((L.h - L.oy) / cs);
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++)
+        d += `M${f2(L.ox + i*cs - hs/2)} ${f2(L.oy + j*cs - hs/2)}h${f2(hs)}v${f2(hs)}h${f2(-hs)}Z`;
+      P.fill(d, hole, .9);
+    },
+  };
+  return P;
+}
+function svgPainter(){
+  const out = [], defs = [];
+  const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  return {
+    out, defs,
+    rect(x, y, w, h, c){ out.push(`<rect x="${f2(x)}" y="${f2(y)}" width="${f2(w)}" height="${f2(h)}" fill="${c}"/>`); },
+    fill(d, c, op = 1){ if (d) out.push(`<path d="${d}" fill="${c}"${op < 1 ? ` fill-opacity="${op}"` : ""}/>`); },
+    stroke(d, c, w, op = 1, dash = null, cap = "round"){
+      if (d) out.push(`<path d="${d}" fill="none" stroke="${c}" stroke-width="${f2(w)}" stroke-linecap="${cap}" stroke-linejoin="round"${op < 1 ? ` stroke-opacity="${op}"` : ""}${dash ? ` stroke-dasharray="${dash.map(f2).join(" ")}"` : ""}/>`);
+    },
+    text(s, x, y, size, c, align = "center"){
+      const a = { center: "middle", right: "end", left: "start" }[align];
+      out.push(`<text x="${f2(x)}" y="${f2(y)}" font-family="Allo, system-ui, sans-serif" font-weight="500" font-size="${f2(size)}" text-anchor="${a}" dominant-baseline="central" fill="${c}">${esc(s)}</text>`);
+    },
+    toile(L, color, hole){
+      const cs = L.cs, hs = cs * .17;
+      defs.push(`<pattern id="aida" patternUnits="userSpaceOnUse" x="${f2(L.ox - cs/2)}" y="${f2(L.oy - cs/2)}" width="${f2(cs)}" height="${f2(cs)}"><rect x="${f2(cs/2 - hs/2)}" y="${f2(cs/2 - hs/2)}" width="${f2(hs)}" height="${f2(hs)}" fill="${hole}" fill-opacity=".9"/></pattern>`);
+      out.push(`<rect width="${f2(L.w)}" height="${f2(L.h)}" fill="${color}"/><rect width="${f2(L.w)}" height="${f2(L.h)}" fill="url(#aida)"/>`);
+    },
+  };
+}
+
+/* ================= mise en page ================= */
+function usedColors(){
+  const n = new Array(S.pal.length).fill(0);
+  S.grid.forEach(v => { if (v >= 0) n[v]++; });
+  return n;
+}
+function layout(cs, view){
+  const W = S.W, H = S.H, gw = W * cs, gh = H * cs;
+  if (view === "brode"){ const m = cs * 1.5; return { cs, ox: m, oy: m, w: gw + 2*m, h: gh + 2*m }; }
+  const m = cs * 3, colW = cs * 12, rowH = cs * 1.8;
+  const n = usedColors().filter(Boolean).length + ($("contour").value !== "none" ? 1 : 0);
+  const avail = Math.max(gw, colW), cols = Math.max(1, Math.floor(avail / colW));
+  const rows = $("legend").checked && n ? Math.ceil(n / cols) : 0;
+  const lh = rows ? cs * 2 + rows * rowH : 0;
+  return { cs, ox: m, oy: m, w: avail + 2*m, h: gh + 2*m + lh, lx: m, ly: m + gh + cs * 2.2, cols, colW, rowH };
+}
+
+/* contours en point arrière : segments sur les bords des cases */
+function edgesD(L){
+  const mode = $("contour").value; if (mode === "none") return "";
+  const { cs, ox, oy } = L, W = S.W, H = S.H, g = S.grid;
+  const at = (x, y) => x < 0 || y < 0 || x >= W || y >= H ? -1 : g[y * W + x];
+  const diff = (a, b) => mode === "sil" ? (a >= 0) !== (b >= 0) : a !== b && (a >= 0 || b >= 0);
+  let d = "";
+  for (let y = 0; y <= H; y++) for (let x = 0; x <= W; x++){
+    const v = at(x, y);
+    if (y < H && diff(at(x - 1, y), v)) d += `M${f2(ox + x*cs)} ${f2(oy + y*cs)}V${f2(oy + (y+1)*cs)}`;
+    if (x < W && diff(at(x, y - 1), v)) d += `M${f2(ox + x*cs)} ${f2(oy + y*cs)}H${f2(ox + (x+1)*cs)}`;
+  }
+  return d;
+}
+
+/* ================= rendu brodé ================= */
+function paintBrode(P, L){
+  const toile = unhex($("toile").value);
+  P.toile(L, hex(toile), hex(mix(toile, [0, 0, 0], .28)));
+  const { cs, ox, oy } = L, W = S.W, g = S.grid, half = S.stitch === "half";
+  const m = cs * .14, w = cs * .3, o = cs * .045, j = cs * .05;
+  const K = S.pal.length;
+  const body = [Array(K).fill(""), Array(K).fill("")], hl = [Array(K).fill(""), Array(K).fill("")], sh = ["", ""];
+  for (let i = 0; i < g.length; i++){
+    const v = g[i]; if (v < 0) continue;
+    const x = ox + (i % W) * cs, y = oy + Math.floor(i / W) * cs, h = hash(i);
+    const jt = s => ((h >>> s & 255) / 255 - .5) * j;
+    // dessous : « / » ; dessus : « \ »
+    const seg = [
+      [x + m + jt(0), y + cs - m + jt(8), x + cs - m + jt(16), y + m + jt(24), -1, -1],
+      [x + m + jt(4), y + m + jt(12), x + cs - m + jt(20), y + cs - m + jt(28), 1, -1],
+    ];
+    for (let s = 0; s < (half ? 1 : 2); s++){
+      const [ax, ay, bx, by, px, py] = seg[s];
+      body[s][v] += `M${f2(ax)} ${f2(ay)}L${f2(bx)} ${f2(by)}`;
+      sh[s] += `M${f2(ax + o)} ${f2(ay + o*1.4)}L${f2(bx + o)} ${f2(by + o*1.4)}`;
+      const t0 = .12, t1 = .88, hx = px * o * .8, hy = py * o * .8;
+      hl[s][v] += `M${f2(ax + (bx-ax)*t0 + hx)} ${f2(ay + (by-ay)*t0 + hy)}L${f2(ax + (bx-ax)*t1 + hx)} ${f2(ay + (by-ay)*t1 + hy)}`;
+    }
+  }
+  for (let s = 0; s < 2; s++){
+    P.stroke(sh[s], INK, w * 1.05, .22);
+    for (let k = 0; k < K; k++) P.stroke(body[s][k], hex(S.pal[k]), w);
+    for (let k = 0; k < K; k++) P.stroke(hl[s][k], hex(mix(S.pal[k], [255, 255, 255], .5)), w * .3, .6, [w * .55, w * .45], "butt");
+  }
+  const e = edgesD(L);
+  if (e){
+    const c = unhex($("cfil").value);
+    P.stroke(e, INK, cs * .15, .2);
+    P.stroke(e, hex(c), cs * .13);
+    P.stroke(e, hex(mix(c, [255, 255, 255], .45)), cs * .04, .6, [cs * .3, cs * .25], "butt");
+  }
+}
+
+/* ================= rendu grille à broder ================= */
+function paintGrille(P, L){
+  P.rect(0, 0, L.w, L.h, "#ffffff");
+  const { cs, ox, oy } = L, W = S.W, H = S.H, g = S.grid, K = S.pal.length;
+  const mode = $("cases").value, col = mode !== "sym", sym = mode !== "col";
+  const cells = Array(K).fill(""), sf = Array(K).fill(""), ss = Array(K).fill(""), glyphs = [];
+  for (let i = 0; i < g.length; i++){
+    const v = g[i]; if (v < 0) continue;
+    const x = ox + (i % W) * cs, y = oy + Math.floor(i / W) * cs;
+    if (col) cells[v] += `M${f2(x)} ${f2(y)}h${f2(cs)}v${f2(cs)}h${f2(-cs)}Z`;
+    if (sym){ const r = symD(v, x, y, cs); if (r.g) glyphs.push([r.g, x, y, v]); else { sf[v] += r.f; ss[v] += r.s; } }
+  }
+  const symCol = k => col ? contrast(S.pal[k]) : INK;
+  for (let k = 0; k < K; k++){
+    P.fill(cells[k], hex(S.pal[k]));
+    P.fill(sf[k], symCol(k)); P.stroke(ss[k], symCol(k), cs * .09);
+  }
+  glyphs.forEach(([t, x, y, v]) => P.text(t, x + cs/2, y + cs/2 + cs*.03, cs * .62, symCol(v)));
+  // lignes : fines à chaque case, épaisses toutes les 10
+  let thin = "", thick = "";
+  for (let i = 0; i <= W; i++){ const s = `M${f2(ox + i*cs)} ${f2(oy)}V${f2(oy + H*cs)}`; if (i % 10 === 0 || i === W) thick += s; else thin += s; }
+  for (let j = 0; j <= H; j++){ const s = `M${f2(ox)} ${f2(oy + j*cs)}H${f2(ox + W*cs)}`; if (j % 10 === 0 || j === H) thick += s; else thin += s; }
+  P.stroke(thin, INK, Math.max(.5, cs * .035), .3, null, "butt");
+  P.stroke(thick, INK, cs * .09, 1, null, "square");
+  const e = edgesD(L); if (e) P.stroke(e, $("cfil").value, cs * .2);
+  // numérotation et repères de centre
+  const fs = cs * .78;
+  for (let k = 10; k <= W; k += 10) P.text(String(k), ox + k*cs, oy - cs * 1.1, fs, INK);
+  for (let k = 10; k <= H; k += 10) P.text(String(k), ox - cs * .55, oy + k*cs, fs, INK, "right");
+  const cx = ox + W * cs / 2, cy = oy + H * cs / 2, by = oy + H * cs, rx = ox + W * cs, a = cs * .55;
+  P.fill(`M${f2(cx)} ${f2(by + cs*.25)}L${f2(cx + a)} ${f2(by + cs*1.2)}L${f2(cx - a)} ${f2(by + cs*1.2)}Z` +
+         `M${f2(rx + cs*.25)} ${f2(cy)}L${f2(rx + cs*1.2)} ${f2(cy - a)}L${f2(rx + cs*1.2)} ${f2(cy + a)}Z`, "#2A3DFF");
+  // légende
+  if (!L.lx || !$("legend").checked) return;
+  const n = usedColors(), items = [];
+  n.forEach((c, k) => { if (c) items.push(k); });
+  items.sort((a, b) => n[b] - n[a]);
+  if ($("contour").value !== "none") items.push("c");
+  const b = cs * 1.3;
+  items.forEach((k, idx) => {
+    const x = L.lx + (idx % L.cols) * L.colW, y = L.ly + Math.floor(idx / L.cols) * L.rowH;
+    if (k === "c"){
+      P.rect(x, y, b, b, "#ffffff");
+      P.stroke(`M${f2(x + b*.2)} ${f2(y + b/2)}H${f2(x + b*.8)}`, $("cfil").value, cs * .2);
+      P.stroke(`M${f2(x)} ${f2(y)}h${f2(b)}v${f2(b)}h${f2(-b)}Z`, INK, Math.max(.5, cs * .05), 1, null, "butt");
+      P.text("point arrière · " + $("cfil").value.toLowerCase(), x + b + cs * .6, y + b/2, cs * .72, INK, "left");
+      return;
+    }
+    P.rect(x, y, b, b, col ? hex(S.pal[k]) : "#ffffff");
+    if (sym){ const r = symD(k, x, y, b), c = symCol(k);
+      if (r.g) P.text(r.g, x + b/2, y + b/2 + b*.03, b * .62, c); else { P.fill(r.f, c); P.stroke(r.s, c, b * .09); } }
+    P.stroke(`M${f2(x)} ${f2(y)}h${f2(b)}v${f2(b)}h${f2(-b)}Z`, INK, Math.max(.5, cs * .05), 1, null, "butt");
+    P.text(`${hex(S.pal[k])} · ${nfr(n[k])} pts`, x + b + cs * .6, y + b/2, cs * .72, INK, "left");
+  });
+}
+
+function paint(P, L){ (S.view === "brode" ? paintBrode : paintGrille)(P, L); }
+const longest = view => { const L = layout(1, view); return Math.max(L.w, L.h); };
+
+/* ================= aperçu ================= */
+let raf = 0, rafGen = 0;
+function schedule(){ cancelAnimationFrame(raf); raf = requestAnimationFrame(update); }
+function scheduleGen(){ cancelAnimationFrame(rafGen); rafGen = requestAnimationFrame(() => { regen(); update(); }); }
+function regen(){
+  if (!S.img) return;
+  if (S.edited){ pushUndo(); LBP.toast("Retouches remplacées : ⌘Z pour revenir"); }
+  generate(); S.edited = false; buildPalette();
+}
+function update(){
+  Object.keys(SLIDERS).forEach(showVal);
+  if (!S.grid) return;
+  const t0 = performance.now();
+  const cs = Math.max(6, Math.min(28, Math.floor(1600 / longest(S.view))));
+  const L = layout(cs, S.view), c = $("out");
+  c.width = Math.round(L.w); c.height = Math.round(L.h);
+  paint(canvasPainter(c.getContext("2d")), L);
+  S.L = L;
+  const n = usedColors(), tot = n.reduce((a, b) => a + b, 0), ct = +$("aida").value;
+  $("stGrid").textContent = `${S.W} × ${S.H} points`;
+  $("stPts").textContent = `${nfr(tot)} croix · ${n.filter(Boolean).length} fils`;
+  $("stCm").textContent = `${(S.W / ct * 2.54).toFixed(1).replace(".", ",")} × ${(S.H / ct * 2.54).toFixed(1).replace(".", ",")} cm`;
+  $("stTime").textContent = `${Math.round(performance.now() - t0)} ms`;
+  updateCounts(n);
+}
+
+/* ================= palette ================= */
+function buildPalette(){
+  const n = usedColors();
+  $("pal").innerHTML = S.pal.map((c, i) =>
+    `<div class="pr${i === S.cur ? " on" : ""}" data-i="${i}"><span class="sy">${symSvg(i)}</span>` +
+    `<input type="color" value="${hex(c)}" data-i="${i}" aria-label="Changer la couleur"><span class="hx">${hex(c)}</span><span class="ct">${nfr(n[i])}</span></div>`).join("");
+}
+function updateCounts(n){
+  $("pal").querySelectorAll(".pr").forEach(r => { const i = +r.dataset.i; r.querySelector(".ct").textContent = nfr(n[i] || 0); });
+}
+function selectColor(i){
+  S.cur = i;
+  $("pal").querySelectorAll(".pr").forEach(r => r.classList.toggle("on", +r.dataset.i === i));
+}
+function setTool(t){
+  S.tool = t;
+  $("toolSeg").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === t));
+}
+$("pal").addEventListener("click", e => {
+  const r = e.target.closest(".pr"); if (!r) return;
+  selectColor(+r.dataset.i); if (S.tool !== "fill") setTool("brush");
+});
+$("pal").addEventListener("pointerdown", e => { if (e.target.matches("input")) pushUndo(); });
+$("pal").addEventListener("input", e => {
+  if (!e.target.matches("input")) return;
+  const i = +e.target.dataset.i; S.pal[i] = unhex(e.target.value);
+  e.target.parentNode.querySelector(".hx").textContent = e.target.value;
+  S.edited = true; schedule();
+});
+$("btnAddCol").onclick = () => {
+  if (!S.grid){ LBP.toast("Importez d'abord une image"); return; }
+  if (S.pal.length >= MAXCOL){ LBP.toast(`${MAXCOL} couleurs au maximum`); return; }
+  pushUndo(); S.pal.push([42, 61, 255]); S.edited = true;
+  buildPalette(); selectColor(S.pal.length - 1); setTool("brush");
+  const inp = $("pal").querySelector(`input[data-i="${S.pal.length - 1}"]`);
+  inp.scrollIntoView({ block: "nearest" }); schedule();
+};
+
+/* ================= annuler / rétablir ================= */
+const snap = () => ({ grid: S.grid.slice(), pal: S.pal.map(c => c.slice()), W: S.W, H: S.H });
+function restore(s){ S.grid = s.grid; S.pal = s.pal; S.W = s.W; S.H = s.H; S.cur = Math.min(S.cur, Math.max(0, S.pal.length - 1)); buildPalette(); schedule(); }
+function pushUndo(){ if (!S.grid) return; S.undo.push(snap()); if (S.undo.length > 60) S.undo.shift(); S.redo = []; }
+function undo(){ if (!S.undo.length){ LBP.toast("Rien à annuler"); return; } S.redo.push(snap()); restore(S.undo.pop()); S.edited = true; }
+function redo(){ if (!S.redo.length){ LBP.toast("Rien à rétablir"); return; } S.undo.push(snap()); restore(S.redo.pop()); S.edited = true; }
+$("btnUndo").onclick = undo; $("btnRedo").onclick = redo;
+window.addEventListener("keydown", e => {
+  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
+  if (e.target.matches && e.target.matches("input[type=text],input[type=number],textarea")) return;
+  e.preventDefault(); e.shiftKey ? redo() : undo();
+});
+
+/* ================= retouche à la souris / au doigt ================= */
+function cellAt(e){
+  const c = $("out"), r = c.getBoundingClientRect(), L = S.L; if (!L) return null;
+  const px = (e.clientX - r.left) * c.width / r.width, py = (e.clientY - r.top) * c.height / r.height;
+  const x = Math.floor((px - L.ox) / L.cs), y = Math.floor((py - L.oy) / L.cs);
+  return x < 0 || y < 0 || x >= S.W || y >= S.H ? null : [x, y];
+}
+function stamp(x, y, v){
+  const n = +$("brush").value, a = Math.floor((n - 1) / 2);
+  for (let yy = y - a; yy < y - a + n; yy++) for (let xx = x - a; xx < x - a + n; xx++)
+    if (xx >= 0 && yy >= 0 && xx < S.W && yy < S.H) S.grid[yy * S.W + xx] = v;
+}
+function line(x0, y0, x1, y1, v){
+  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1; let err = dx + dy;
+  for (;;){ stamp(x0, y0, v); if (x0 === x1 && y0 === y1) break; const e2 = 2 * err; if (e2 >= dy){ err += dy; x0 += sx; } if (e2 <= dx){ err += dx; y0 += sy; } }
+}
+function flood(x, y, v){
+  const W = S.W, g = S.grid, from = g[y * W + x]; if (from === v) return;
+  const st = [y * W + x];
+  while (st.length){
+    const i = st.pop(); if (g[i] !== from) continue; g[i] = v;
+    const xx = i % W;
+    if (xx > 0) st.push(i - 1); if (xx < W - 1) st.push(i + 1);
+    if (i >= W) st.push(i - W); if (i + W < g.length) st.push(i + W);
+  }
+}
+let drag = null;
+const out = $("out"), hov = $("hov");
+out.addEventListener("pointerdown", e => {
+  if (!S.grid) return;
+  const p = cellAt(e); if (!p) return;
+  e.preventDefault();
+  if (S.tool === "pick"){
+    const v = S.grid[p[1] * S.W + p[0]];
+    if (v >= 0){ selectColor(v); setTool("brush"); LBP.toast(`Couleur ${hex(S.pal[v])}`); } else setTool("erase");
+    return;
+  }
+  if (S.tool !== "erase" && !S.pal.length){ LBP.toast("Ajoutez d'abord une couleur"); return; }
+  pushUndo(); S.edited = true;
+  const v = S.tool === "erase" ? -1 : S.cur;
+  if (S.tool === "fill"){ flood(p[0], p[1], v); schedule(); return; }
+  stamp(p[0], p[1], v); drag = { p, v }; out.setPointerCapture(e.pointerId); schedule();
+});
+out.addEventListener("pointermove", e => {
+  const p = cellAt(e);
+  showHover(p);
+  if (!drag || !p) return;
+  line(drag.p[0], drag.p[1], p[0], p[1], drag.v); drag.p = p; schedule();
+});
+["pointerup", "pointercancel"].forEach(ev => out.addEventListener(ev, () => { drag = null; }));
+out.addEventListener("pointerleave", () => { hov.hidden = true; });
+function showHover(p){
+  if (!p || !S.L){ hov.hidden = true; return; }
+  const c = out.getBoundingClientRect(), fr = $("frame").getBoundingClientRect(), k = c.width / out.width, L = S.L;
+  const n = S.tool === "brush" || S.tool === "erase" ? +$("brush").value : 1, a = Math.floor((n - 1) / 2);
+  const x0 = Math.max(0, p[0] - a), y0 = Math.max(0, p[1] - a), x1 = Math.min(S.W, p[0] - a + n), y1 = Math.min(S.H, p[1] - a + n);
+  Object.assign(hov.style, {
+    left: `${c.left - fr.left + (L.ox + x0 * L.cs) * k}px`, top: `${c.top - fr.top + (L.oy + y0 * L.cs) * k}px`,
+    width: `${(x1 - x0) * L.cs * k}px`, height: `${(y1 - y0) * L.cs * k}px`,
+  });
+  hov.hidden = false;
+}
+
+/* ================= chargement ================= */
+function setImage(img, name){
+  S.img = img; S.name = name || "image"; S.undo = []; S.redo = []; S.edited = false;
+  $("thumb").src = img.src; $("thumb").hidden = false; $("thumbEmpty").hidden = true;
+  $("srcMeta").textContent = `${S.name} · ${img.naturalWidth}×${img.naturalHeight} px`;
+  $("empty").hidden = true; $("frame").hidden = false;
+  generate(); buildPalette(); schedule();
+}
+function loadFile(f){
+  const img = new Image();
+  img.onload = () => setImage(img, f.name);
+  img.onerror = () => LBP.toast("Impossible de lire ce fichier");
+  img.src = URL.createObjectURL(f);
+}
+function demo(){                             // deux cerises, fond transparent
+  const c = document.createElement("canvas"); c.width = c.height = 600;
+  const x = c.getContext("2d");
+  x.lineCap = "round"; x.strokeStyle = "#4a7a2a"; x.lineWidth = 13;
+  x.beginPath(); x.moveTo(210, 330); x.bezierCurveTo(230, 230, 300, 140, 360, 95); x.stroke();
+  x.beginPath(); x.moveTo(410, 360); x.bezierCurveTo(400, 250, 380, 160, 360, 95); x.stroke();
+  x.save(); x.translate(400, 110); x.rotate(-.35);
+  let g = x.createLinearGradient(0, -60, 0, 60); g.addColorStop(0, "#8cc152"); g.addColorStop(1, "#2f6b25");
+  x.fillStyle = g; x.beginPath(); x.ellipse(70, 0, 85, 42, 0, 0, Math.PI * 2); x.fill();
+  x.strokeStyle = "#2a5a1f"; x.lineWidth = 5; x.beginPath(); x.moveTo(-5, 0); x.lineTo(140, 0); x.stroke();
+  x.restore();
+  [[200, 410, 130], [410, 440, 120]].forEach(([cx, cy, r]) => {
+    g = x.createRadialGradient(cx - r * .35, cy - r * .4, r * .1, cx, cy, r);
+    g.addColorStop(0, "#ff8a7a"); g.addColorStop(.45, "#e0242f"); g.addColorStop(1, "#6e0814");
+    x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
+    x.fillStyle = "rgba(255,255,255,.85)"; x.beginPath(); x.ellipse(cx - r * .4, cy - r * .42, r * .16, r * .09, -.6, 0, Math.PI * 2); x.fill();
+  });
+  const img = new Image(); img.onload = () => setImage(img, "cerises.png"); img.src = c.toDataURL();
+}
+
+/* ================= export ================= */
+const baseName = () => (S.name || slug).replace(/\.[^.]+$/, "").replace(/[^\w\-]+/g, "_").slice(0, 40) || slug;
+const viewName = () => S.view === "brode" ? "brode" : "grille";
+function makePng(){
+  return new Promise((ok, ko) => {
+    LBP.busy(true, "Calcul de l'export…");
+    setTimeout(() => {
+      try {
+        const cs = Math.max(2, +$("expRes").value / longest(S.view)), L = layout(cs, S.view), c = document.createElement("canvas");
+        c.width = Math.round(L.w); c.height = Math.round(L.h);
+        paint(canvasPainter(c.getContext("2d")), L);
+        c.toBlob(b => { LBP.busy(false); b ? ok(b) : ko(); }, "image/png");
+      } catch (e){ LBP.busy(false); LBP.toast("Trop lourd : baissez la taille de l'export"); ko(e); }
+    }, 40);
+  });
+}
+function makeSvg(){
+  const cs = 10, L = layout(cs, S.view), P = svgPainter();
+  paint(P, L);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${f2(L.w)}" height="${f2(L.h)}" viewBox="0 0 ${f2(L.w)} ${f2(L.h)}">` +
+    (P.defs.length ? `<defs>${P.defs.join("")}</defs>` : "") + P.out.join("") + `</svg>`;
+}
+const need = () => { if (!S.grid){ LBP.toast("Importez d'abord une image"); return false; } return true; };
+$("btnPng").onclick = () => {
+  if (!need()) return;
+  makePng().then(b => LBP.download(b, `${baseName()}-${slug}-${viewName()}.png`), () => {});
+};
+$("btnSvg").onclick = () => {
+  if (!need()) return;
+  LBP.busy(true, "Calcul du SVG…");
+  setTimeout(() => {
+    const svg = makeSvg(); LBP.busy(false);
+    LBP.download(new Blob([svg], { type: "image/svg+xml" }), `${baseName()}-${slug}-${viewName()}.svg`);
+  }, 40);
+};
+$("btnCopy").onclick = () => { if (need()) LBP.copy({ "image/png": makePng() }, "Image copiée : ⌘V dans Illustrator"); };
+
+/* ================= liaisons ================= */
+["pts", "ncol", "dith"].forEach(id => $(id).addEventListener("input", () => { showVal(id); scheduleGen(); }));
+["white", "iso"].forEach(id => $(id).addEventListener("input", scheduleGen));
+$("brush").addEventListener("input", () => showVal("brush"));
+["toile", "cases", "legend", "contour", "cfil", "aida"].forEach(id => $(id).addEventListener("input", schedule));
+function setView(v){
+  S.view = v; $("grilleOpts").hidden = v !== "grille";
+  $("viewSeg").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v));
+  $("btnView").dataset.label = v === "brode" ? "Vue : brodé" : "Vue : grille";
+  hov.hidden = true; schedule();
+}
+LBP.seg($("viewSeg"), setView);
+$("btnView").onclick = () => setView(S.view === "brode" ? "grille" : "brode");
+LBP.seg($("stitchSeg"), v => { S.stitch = v; schedule(); });
+LBP.seg($("toolSeg"), v => { S.tool = v; });
+$("diceG").onclick = () => randomize(["pts"]);
+$("diceC").onclick = () => randomize(["ncol", "dith"]);
+$("btnRandAll").onclick = () => randomize(["pts", "ncol", "dith"]);
+const pick = () => $("file").click();
+$("btnPick").onclick = $("btnPick2").onclick = pick;
+$("btnPaste").onclick = () => LBP.pasteFromClipboard(loadFile);
+$("btnDemo").onclick = demo;
+$("file").onchange = e => { if (e.target.files[0]) loadFile(e.target.files[0]); e.target.value = ""; };
+LBP.onFile(loadFile);
+// Maintenir le bouton : affiche l'image d'origine à la place des points
+const orig = $("btnOrig");
+orig.addEventListener("pointerdown", e => {
+  e.preventDefault(); if (!S.img || !S.L) return;
+  const c = $("out"), ctx = c.getContext("2d"), L = S.L;
+  ctx.fillStyle = S.view === "brode" ? $("toile").value : "#ffffff";
+  ctx.fillRect(L.ox, L.oy, S.W * L.cs, S.H * L.cs);
+  ctx.drawImage(S.img, L.ox, L.oy, S.W * L.cs, S.H * L.cs);
+});
+["pointerup", "pointerleave", "pointercancel"].forEach(ev => orig.addEventListener(ev, schedule));
+if (document.fonts && document.fonts.load) document.fonts.load('500 16px "Allo"').then(schedule, () => {});
+update();
+})();
+</script>
+</body>
+</html>
