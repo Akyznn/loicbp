@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>lbp — verre</title>
+<script src="../analytics.js"></script>
+<script src="../gate.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Piazzolla:ital@0;1&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/lbp-shell.css">
+<style>
+/* propre à verre : lignes d'enregistrement, zoom */
+.saverow{display:grid;grid-template-columns:1fr auto;gap:8px;margin:6px 0}
+.saverow input{width:100%;background:rgba(255,255,255,.8);border:1px solid rgba(15,15,15,.15);border-radius:4px;padding:.45em .7em;font-size:15px}
+.saverow input:focus{border-color:var(--blue);outline:none}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+#view{overflow:hidden}
+#frame{transform-origin:50% 50%;transition:transform .18s var(--ease-out);will-change:transform}
+#frame.dragging{transition:none}
+.stage.zoomed{cursor:grab;touch-action:none}
+.stage.zoomed.grabbing{cursor:grabbing}
+#out.px{image-rendering:pixelated}
+</style>
+</head>
+<body>
+<img id="cursor" src="/assets/curseur-main.png" onload="document.documentElement.classList.add('cc')" onerror="this.remove()" alt="" width="32" height="30" aria-hidden="true">
+<svg id="ring" aria-hidden="true"><rect class="rb"/><rect class="rw"/></svg>
+
+<header class="top">
+  <h1 data-ants>verre</h1>
+  <p>réfraction, motif, lumière</p>
+</header>
+<a class="back" href="../toolbox.html" data-umami-event="retour-toolbox">← toolbox</a>
+
+<main class="stage" id="view">
+  <div class="sheet">
+    <div class="frame" id="frame" hidden><canvas id="out"></canvas></div>
+    <div class="empty" id="empty">
+      <svg aria-hidden="true"><rect class="rb" x=".5" y=".5" width="99%" height="99%"/><rect class="rw" x=".5" y=".5" width="99%" height="99%"/></svg>
+      <b id="emptyTitle">Déposez une image</b>
+      <p id="emptyText">une photo, une affiche, un visuel… ou copiez-le et collez ici (⌘V)</p>
+      <div class="row">
+        <button class="btn" id="btnPick2">Choisir un fichier</button>
+        <button class="btn ghost" id="btnDemo">Essayer la démo</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<aside class="panel" aria-label="Réglages">
+  <section class="grp">
+    <h2>Source</h2>
+    <div class="thumb">
+      <div class="box"><img id="thumb" alt="" hidden><span id="thumbEmpty" style="opacity:.35">+</span></div>
+      <div class="meta" id="srcMeta">Aucune image</div>
+    </div>
+  </section>
+
+  <section class="grp">
+    <h2>Préréglages</h2>
+    <div class="ctl wide"><select id="preset" aria-label="Préréglage"><option value="">Choisir un verre…</option></select></div>
+    <div class="saverow">
+      <input type="text" id="presetName" placeholder="nom de mon verre" maxlength="40" aria-label="Nom du verre à enregistrer">
+      <button class="btn" id="btnSavePreset">enregistrer</button>
+    </div>
+    <div class="btnrow"><button class="btn ghost" id="btnDelPreset" hidden>supprimer ce verre</button></div>
+    <div class="seedrow">
+      <input type="number" id="seed" value="1" min="1" max="99999" aria-label="Graine">
+      <button class="btn ghost" id="btnSeed">Nouvelle graine</button>
+    </div>
+    <p class="hint">La graine règle l'irrégularité des tuiles et les défauts du verre. Le dé bleu d'un groupe ne randomise que lui. Vos verres et vos motifs restent dans ce navigateur.</p>
+    <div class="btnrow">
+      <button class="btn ghost" id="btnBackup">sauvegarder (.json)</button>
+      <button class="btn ghost" id="btnRestore">restaurer</button>
+      <input type="file" id="restoreFile" accept=".json,application/json" hidden>
+    </div>
+  </section>
+
+  <section class="grp">
+    <h2>Motif<button class="dice" data-g="0" title="Randomiser ce groupe" aria-label="Randomiser ce groupe"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#fff" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1" fill="#fff"/><circle cx="15" cy="15" r="1" fill="#fff"/><circle cx="12" cy="12" r="1" fill="#fff"/></svg></button></h2>
+    <div class="ctl wide"><label for="type">Type de verre</label><select id="type"></select></div>
+    <div class="ctl wide" id="profRow"><label for="prof">Profil d'une tuile</label>
+      <select id="prof">
+        <option value="0">bombé (loupe)</option>
+        <option value="1">creusé (concave)</option>
+        <option value="2">prisme (en biais)</option>
+        <option value="3">arête (en pointe)</option>
+        <option value="4">vague (doux)</option>
+      </select></div>
+    <div id="items0"></div>
+    <div class="ctl inline" id="sqRow"><input type="checkbox" id="square" checked><label for="square">Tuiles carrées</label></div>
+    <div id="patBox" hidden>
+      <div class="ctl"><label for="patLod">Douceur du motif</label><span class="val" id="patLodV">1.5</span>
+        <input type="range" id="patLod" min="0" max="5" step=".1" value="1.5"></div>
+      <div class="ctl inline"><input type="checkbox" id="patInv"><label for="patInv">Inverser le relief</label></div>
+      <div class="btnrow"><button class="btn ghost" id="btnPatDel">supprimer ce motif</button></div>
+    </div>
+    <div class="btnrow">
+      <button class="btn ghost" id="btnPatAdd">importer un motif</button>
+      <input type="file" id="patFile" accept="image/*,.svg" hidden>
+    </div>
+    <p class="hint">Un motif importé se lit comme une carte de relief : le clair est épais, le sombre est fin. Une image en niveaux de gris un peu floue donne le verre le plus propre. Le nombre de tuiles règle combien de fois il se répète sur la largeur.</p>
+  </section>
+
+  <section class="grp">
+    <h2>Verre<button class="dice" data-g="1" title="Randomiser ce groupe" aria-label="Randomiser ce groupe"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#fff" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1" fill="#fff"/><circle cx="15" cy="15" r="1" fill="#fff"/><circle cx="12" cy="12" r="1" fill="#fff"/></svg></button></h2>
+    <div id="items1"></div>
+    <p class="hint">L'épaisseur et le relief sont relatifs à la taille d'une tuile : changer le nombre de tuiles garde le même caractère de verre.</p>
+  </section>
+
+  <section class="grp">
+    <h2>Lumière<button class="dice" data-g="2" title="Randomiser ce groupe" aria-label="Randomiser ce groupe"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#fff" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1" fill="#fff"/><circle cx="15" cy="15" r="1" fill="#fff"/><circle cx="12" cy="12" r="1" fill="#fff"/></svg></button></h2>
+    <div id="items2"></div>
+  </section>
+
+  <section class="grp">
+    <h2>Imperfections<button class="dice" data-g="3" title="Randomiser ce groupe" aria-label="Randomiser ce groupe"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#fff" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1" fill="#fff"/><circle cx="15" cy="15" r="1" fill="#fff"/><circle cx="12" cy="12" r="1" fill="#fff"/></svg></button></h2>
+    <div id="items3"></div>
+  </section>
+
+  <section class="grp">
+    <h2>Teinte</h2>
+    <div class="swatches">
+      <label class="sw"><input type="color" id="tint" value="#bfe3d6"> Couleur du verre</label>
+    </div>
+    <div class="ctl"><label for="tintk">Intensité</label><span class="val" id="tintkV">0.00</span>
+      <input type="range" id="tintk" min="0" max="1" step=".01" value="0"></div>
+    <p class="hint">La teinte est plus forte là où le verre est épais, comme un vrai verre coloré.</p>
+  </section>
+
+  <section class="grp">
+    <h2>Aperçu &amp; export</h2>
+    <div class="ctl wide"><label for="prev">Qualité de l'aperçu</label>
+      <select id="prev"><option value="700">Rapide · 700 px</option><option value="1100" selected>Normale · 1100 px</option><option value="1600">Fine · 1600 px</option></select></div>
+    <div class="ctl wide"><label for="expRes">Taille de l'export (côté long)</label>
+      <select id="expRes"><option value="1000">1000 px</option><option value="2000">2000 px</option><option value="3000" selected>3000 px</option><option value="4000">4000 px</option></select></div>
+    <p class="hint">Le rendu est calculé par la carte graphique : l'export reprend exactement l'aperçu, à la taille choisie (sans dépasser la taille de l'image d'origine × 2).</p>
+  </section>
+  <div class="stats"><span>Aperçu <span id="stSize">—</span></span><span>Calcul <span id="stTime">—</span></span><span id="stWarn"></span></div>
+</aside>
+
+<nav class="dock" aria-label="Actions">
+  <button class="di" id="btnPick" data-label="Importer" data-umami-event="verre-import">
+    <svg viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 14v4.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V14"/></svg></button>
+  <button class="di" id="btnPaste" data-label="Coller (⌘V)" data-umami-event="verre-coller">
+    <svg viewBox="0 0 24 24"><rect x="5.5" y="5" width="13" height="16" rx="2"/><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1M9 11h6M9 15h4"/></svg></button>
+  <button class="di" id="btnRandAll" data-label="Tout randomiser" data-umami-event="verre-random">
+    <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r=".9" fill="#0f0f0f"/><circle cx="15" cy="15" r=".9" fill="#0f0f0f"/><circle cx="15" cy="9" r=".9" fill="#0f0f0f"/><circle cx="9" cy="15" r=".9" fill="#0f0f0f"/><circle cx="12" cy="12" r=".9" fill="#0f0f0f"/></svg></button>
+  <button class="di" id="btnZoom" data-label="Zoom : ajusté">
+    <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></svg></button>
+  <button class="di" id="btnOrig" data-label="Maintenir : original">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="#0f0f0f"/></svg></button>
+  <span class="sep"></span>
+  <button class="di" id="btnCopy" data-label="Copier le résultat" data-umami-event="verre-copier">
+    <svg viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6A2 2 0 0 0 13.5 4H6A2 2 0 0 0 4 6v7.5a2 2 0 0 0 2 2h2.5"/></svg></button>
+  <button class="di key" id="btnPng" data-label="Exporter en PNG" data-umami-event="verre-png">PNG</button>
+</nav>
+<input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.svg" hidden>
+
+<script>
+(() => {
+"use strict";
+
+/* ================= utilitaires ================= */
+const $ = id => document.getElementById(id);
+const LB = () => window.LBP || null;
+const toast = m => { const l = LB(); if (l && l.toast) l.toast(m); else console.log(m); };
+const busy = (on, t) => { const l = LB(); if (l && l.busy) l.busy(on, t); };
+function download(blob, name){
+  const l = LB(); if (l && l.download) return l.download(blob, name);
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const hex2rgb = h => { h = h.replace("#",""); return [0,2,4].map(i => parseInt(h.slice(i,i+2),16)/255); };
+const tick = () => new Promise(r => setTimeout(r, 30));
+
+/* ================= paramètres ================= */
+const GROUPS = [
+  { items:[
+    {id:"cols",  label:"Nombre de tuiles",       min:2,    max:160, step:1,    val:18,  rnd:[6,50]},
+    {id:"rows",  label:"Rangées",                min:1,    max:160, step:1,    val:12,  rnd:[3,30]},
+    {id:"stag",  label:"Quinconce",              min:0,    max:1,   step:.01,  val:0,   rnd:[0,1], dec:2},
+    {id:"ang",   label:"Angle",                  min:-90,  max:90,  step:1,    val:0,   rnd:[-90,90], unit:"°"},
+    {id:"curv",  label:"Courbure",               min:0,    max:1,   step:.01,  val:.7,  rnd:[.25,1], dec:2},
+  ]},
+  { items:[
+    {id:"thick", label:"Épaisseur",              min:0,    max:3,   step:.01,  val:1.1, rnd:[.4,1.8], dec:2},
+    {id:"ior",   label:"Indice de réfraction",   min:1,    max:2.4, step:.01,  val:1.5, rnd:[1.3,1.9], dec:2},
+    {id:"relief",label:"Relief",                 min:0,    max:3,   step:.01,  val:1,   rnd:[.5,1.6], dec:2},
+    {id:"frost", label:"Dépoli",                 min:0,    max:40,  step:.5,   val:0,   rnd:[0,5], dec:1},
+  ]},
+  { items:[
+    {id:"disp",  label:"Dispersion (arc-en-ciel)", min:0,  max:1,   step:.01,  val:.3,  rnd:[0,.7], dec:2},
+    {id:"spec",  label:"Reflets",                min:0,    max:1,   step:.01,  val:.35, rnd:[.1,.7], dec:2},
+    {id:"shine", label:"Brillance",              min:4,    max:200, step:1,    val:60,  rnd:[20,140]},
+    {id:"light", label:"Angle de la lumière",    min:0,    max:360, step:1,    val:135, rnd:[0,360], unit:"°"},
+    {id:"edge",  label:"Arêtes",                 min:0,    max:1,   step:.01,  val:.3,  rnd:[0,.7], dec:2},
+    {id:"edgew", label:"Largeur des arêtes",     min:.005, max:.25, step:.005, val:.04, rnd:[.01,.1], dec:3},
+  ]},
+  { items:[
+    {id:"irr",   label:"Irrégularité des tuiles", min:0,   max:1,   step:.01,  val:.08, rnd:[0,.4], dec:2},
+    {id:"def",   label:"Défauts du verre",       min:0,    max:1,   step:.01,  val:.12, rnd:[0,.5], dec:2},
+    {id:"defsc", label:"Échelle des défauts",    min:1,    max:40,  step:.5,   val:5,   rnd:[2,14], dec:1},
+  ]},
+];
+const ITEMS = GROUPS.flatMap(g => g.items);
+
+const TYPES = [
+  ["0", "cannelé (bandes)"], ["1", "carreaux"], ["2", "nid d'abeille"], ["3", "cercles (lentille de fresnel)"],
+  ["4", "martelé"], ["5", "ondulé"], ["7", "lisse (dépoli, défauts)"],
+];
+
+// type, profil, carré + réglages (les réglages absents reprennent leur valeur par défaut)
+const PRESETS = {
+  "Cannelé fin":           {type:"0", prof:0, v:{cols:60, curv:.75, thick:1, disp:.25, spec:.35, edge:.25, edgew:.04, irr:.04, def:.1}},
+  "Cannelé large":         {type:"0", prof:0, v:{cols:12, curv:.85, thick:1.4, disp:.35, spec:.4, edge:.35, edgew:.03, irr:.06, def:.12}},
+  "Cannelé horizontal":    {type:"0", prof:0, v:{cols:30, ang:90, curv:.75, thick:1.1, disp:.3, edge:.3}},
+  "Cannelé diagonal":      {type:"0", prof:0, v:{cols:26, ang:45, curv:.8, thick:1.2, disp:.35, edge:.3}},
+  "Strié creusé":          {type:"0", prof:1, v:{cols:40, curv:.7, thick:1.2, disp:.3, edge:.4, edgew:.03}},
+  "Prismes":               {type:"0", prof:2, v:{cols:20, curv:.55, thick:1, disp:.75, spec:.45, edge:.5, edgew:.02}},
+  "Carreaux de douche":    {type:"1", prof:0, sq:true, v:{cols:10, curv:.5, thick:.9, disp:.25, edge:.6, edgew:.05, irr:.1}},
+  "Pavé de verre":         {type:"1", prof:4, sq:true, v:{cols:6, curv:.8, thick:1.3, disp:.3, spec:.45, edge:.8, edgew:.07, def:.25, defsc:8}},
+  "Briques en quinconce":  {type:"1", prof:0, sq:false, v:{cols:8, rows:10, stag:1, curv:.6, thick:1, edge:.6, edgew:.05}},
+  "Pointes de diamant":    {type:"1", prof:3, sq:true, v:{cols:14, curv:.45, thick:1, disp:.5, spec:.55, edge:.2}},
+  "Nid d'abeille":         {type:"2", prof:0, v:{cols:14, curv:.75, thick:1.1, disp:.3, edge:.45, edgew:.04, irr:.08}},
+  "Lentille de fresnel":   {type:"3", prof:2, v:{cols:28, curv:.6, thick:1, disp:.45, edge:.35, edgew:.02}},
+  "Verre martelé":         {type:"4", prof:0, v:{cols:26, curv:.55, thick:1, disp:.2, spec:.45, edge:.12, edgew:.06, irr:.3, def:.1}},
+  "Galets":                {type:"4", prof:4, v:{cols:9, curv:.9, thick:1.4, disp:.35, edge:.5, edgew:.05, irr:.2}},
+  "Verre ondulé":          {type:"5", sq:true, v:{cols:5, curv:.35, thick:.9, disp:.2, spec:.3, def:.1}},
+  "Dépoli":                {type:"7", v:{frost:9, thick:1, disp:.1, spec:.15, def:.15, defsc:6}},
+  "Verre ancien":          {type:"7", v:{cols:6, thick:1.6, disp:.2, spec:.3, def:.75, defsc:3}},
+};
+
+/* ================= état / DOM ================= */
+const S = { src:null, srcW:0, srcH:0, name:"", W:0, H:0, ready:false };
+const els = {};
+const PAT = { id:null, asp:1, ok:false };
+
+function buildPanel(){
+  GROUPS.forEach((g, gi) => {
+    const box = $("items" + gi);
+    g.items.forEach(it => {
+      const d = document.createElement("div"); d.className = "ctl"; d.id = it.id + "Row";
+      d.innerHTML = `<label for="${it.id}">${it.label}</label><span class="val" id="${it.id}V"></span>
+        <input type="range" id="${it.id}" min="${it.min}" max="${it.max}" step="${it.step}" value="${it.val}">`;
+      box.appendChild(d);
+    });
+  });
+  ITEMS.forEach(it => {
+    els[it.id] = $(it.id);
+    els[it.id].addEventListener("input", () => { showVal(it); schedule(); });
+    showVal(it);
+  });
+  document.querySelector(".panel").addEventListener("click", e => {
+    const b = e.target.closest(".dice"); if (!b) return;
+    const gi = +b.dataset.g;
+    if (gi === 0) randomMotif();
+    randomize(GROUPS[gi].items);
+  });
+}
+function showVal(it){
+  const v = +els[it.id].value;
+  $(it.id + "V").textContent = (it.dec ? v.toFixed(it.dec) : String(v)) + (it.unit || "");
+}
+function setVal(id, v){
+  const it = ITEMS.find(i => i.id === id); if (!it) return;
+  els[id].value = v; showVal(it);
+}
+
+function params(){
+  const P = {};
+  ITEMS.forEach(it => P[it.id] = +els[it.id].value);
+  const tv = $("type").value;
+  P.type = tv.startsWith("p:") ? 6 : +tv;
+  P.prof = +$("prof").value;
+  P.square = $("square").checked;
+  P.seed = Math.max(1, Math.round(+$("seed").value) || 1);
+  P.tint = hex2rgb($("tint").value); P.tintk = +$("tintk").value;
+  P.patLod = +$("patLod").value; P.patInv = $("patInv").checked;
+  return P;
+}
+
+/* visibilité des réglages selon le type */
+function syncUI(){
+  const tv = $("type").value, t = tv.startsWith("p:") ? 6 : +tv;
+  $("profRow").hidden = [5, 6, 7].includes(t);
+  $("sqRow").hidden = !(t === 1 || t === 5);
+  $("rowsRow").hidden = !((t === 1 || t === 5) && !$("square").checked);
+  $("stagRow").hidden = t !== 1;
+  $("colsRow").hidden = t === 7;
+  $("curvRow").hidden = t === 7;
+  $("angRow").hidden = t === 7;
+  $("patBox").hidden = t !== 6;
+  ["irrRow"].forEach(id => $(id).hidden = [5, 6, 7].includes(t));
+  const lab = $("colsRow").querySelector("label");
+  lab.textContent = t === 0 ? "Nombre de bandes" : t === 3 ? "Nombre d'anneaux" : t === 5 ? "Nombre de vagues" : t === 6 ? "Répétitions du motif" : "Nombre de tuiles";
+}
+
+/* ================= WebGL ================= */
+const VS = `#version 300 es
+in vec2 aP; out vec2 vUv;
+void main(){ vUv = aP * .5 + .5; gl_Position = vec4(aP, 0., 1.); }`;
+
+const FS = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 o;
+uniform sampler2D uImg, uPat;
+uniform vec2 uPx;
+uniform float uAsp;
+uniform int uType, uProf, uOrig, uPatInv;
+uniform float uCw, uCh, uAng, uCurv, uStag;
+uniform float uThick, uIor, uRelief, uFrostQ, uDisp, uSpec, uShine, uLight, uEdge, uEdgeW;
+uniform float uIrr, uDef, uDefSc, uSeed, uPatAsp, uPatLod, uLod;
+uniform vec3 uTint; uniform float uTintK;
+
+const float PI = 3.14159265;
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+vec2 hash22(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
+float vnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f);
+  float a = hash12(i), b = hash12(i + vec2(1, 0)), c = hash12(i + vec2(0, 1)), d = hash12(i + vec2(1, 1));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 4; i++){ s += a * vnoise(p); p = p * 2.03 + 17.1; a *= .5; } return s; }
+
+/* profil d'une tuile : t ∈ [-.5, .5] → (épaisseur, pente dh/dt), en unités de tuile */
+vec2 prof(float t){
+  float k = uCurv;
+  if (uProf == 0 || uProf == 1){
+    float R = .5 + (1. - k) * 2. + .015;
+    float r = sqrt(max(R * R - t * t, 1e-4));
+    float top = R - sqrt(R * R - .25);
+    vec2 v = vec2(r - sqrt(R * R - .25), -t / r);
+    return uProf == 0 ? v : vec2(top - v.x, -v.y);
+  }
+  if (uProf == 2){ float m = .2 + k * 1.6, u = t + .5; return vec2(m * (.5 * u + .9 * u * u), m * (.5 + 1.8 * u)); }
+  if (uProf == 3){ float m = .2 + k * 1.6; return vec2((.5 - abs(t)) * m, -sign(t) * m); }
+  float a = .06 + k * .3;
+  return vec2(a * (.5 + .5 * cos(2. * PI * t)), -a * PI * sin(2. * PI * t));
+}
+
+float hWave(vec2 c){
+  return .5 + .25 * sin(2. * PI * c.x + 1.2 * sin(PI * c.y * .7)) + .25 * sin(PI * c.y + .8 * sin(PI * c.x * .6));
+}
+float hPat(vec2 c){
+  vec2 p = vec2(c.x, c.y / uPatAsp);
+  float l = dot(textureLod(uPat, p, uPatLod).rgb, vec3(.2126, .7152, .0722));
+  return uPatInv == 1 ? 1. - l : l;
+}
+
+struct G { vec2 s; float h; float e; vec2 id; };
+
+G pat(vec2 q){
+  G g; g.s = vec2(0.); g.h = 0.; g.e = 1.; g.id = vec2(0.);
+  if (uType == 0){                                   // cannelé
+    float x = q.x / uCw; g.id = vec2(floor(x), 0.);
+    float t = fract(x) - .5; vec2 p = prof(t);
+    g.s = vec2(p.y, 0.); g.h = p.x; g.e = .5 - abs(t);
+  } else if (uType == 1){                            // carreaux
+    float y = q.y / uCh, ry = floor(y);
+    float x = q.x / uCw + uStag * .5 * mod(ry, 2.);
+    g.id = vec2(floor(x), ry);
+    float tx = fract(x) - .5, ty = fract(y) - .5;
+    vec2 px = prof(tx), py = prof(ty);
+    g.s = vec2(px.y, py.y); g.h = (px.x + py.x) * .5;
+    g.e = min(.5 - abs(tx), (.5 - abs(ty)) * uCh / uCw);
+  } else if (uType == 2){                            // nid d'abeille
+    vec2 p = q / uCw;
+    const vec2 r = vec2(1., 1.7320508);
+    vec2 hh = r * .5;
+    vec2 a = mod(p, r) - hh, b = mod(p - hh, r) - hh;
+    vec2 d = dot(a, a) < dot(b, b) ? a : b;
+    g.id = floor((p - d) * 2. + .5);
+    vec2 ad = abs(d);
+    float hd = max(dot(ad, normalize(r)), ad.x);
+    vec2 pr = prof(clamp(hd, 0., .5));
+    vec2 dir = d / max(length(d), 1e-5);
+    g.s = dir * pr.y; g.h = pr.x; g.e = .5 - hd;
+  } else if (uType == 3){                            // anneaux
+    float rr = length(q) / uCw; g.id = vec2(floor(rr));
+    float t = fract(rr) - .5; vec2 pr = prof(t);
+    vec2 dir = q / max(length(q), 1e-5);
+    g.s = dir * pr.y; g.h = pr.x; g.e = .5 - abs(t);
+  } else if (uType == 4){                            // martelé (cellules de voronoï)
+    vec2 p = q / uCw, ip = floor(p), fp = fract(p);
+    float d1 = 8., d2 = 8.; vec2 v1 = vec2(0.), c1 = vec2(0.);
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++){
+      vec2 c = vec2(float(i), float(j));
+      vec2 jt = .15 + .7 * hash22(ip + c + uSeed * .13);
+      vec2 v = c + jt - fp; float d = dot(v, v);
+      if (d < d1){ d2 = d1; d1 = d; v1 = v; c1 = ip + c; } else if (d < d2) d2 = d;
+    }
+    d1 = sqrt(d1); d2 = sqrt(d2);
+    vec2 pr = prof(clamp(d1 * .72, 0., .5));
+    vec2 dir = -v1 / max(d1, 1e-5);
+    g.s = dir * pr.y; g.h = pr.x; g.e = (d2 - d1) * .5; g.id = c1;
+  } else if (uType == 5){                            // ondulé
+    vec2 c = vec2(q.x / uCw, q.y / uCh);
+    float a = .05 + uCurv * .35, e = .002;
+    float h0 = hWave(c), hx = hWave(c + vec2(e, 0.)), hy = hWave(c + vec2(0., e));
+    g.h = h0 * a; g.s = vec2(hx - h0, (hy - h0) * uCw / uCh) / e * a;
+  } else if (uType == 6){                            // motif importé
+    vec2 c = vec2(q.x / uCw, q.y / uCw);
+    float a = .05 + uCurv * .5, e = .004;
+    float h0 = hPat(c), hx = hPat(c + vec2(e, 0.)), hy = hPat(c + vec2(0., e));
+    g.h = h0 * a; g.s = vec2(hx - h0, hy - h0) / e * a;
+  }
+  return g;
+}
+
+vec3 spectrum(float w){   // 0 = rouge, 1 = bleu
+  return vec3(exp(-pow((w - .12) / .24, 2.)), exp(-pow((w - .5) / .2, 2.)), exp(-pow((w - .88) / .24, 2.)));
+}
+
+vec3 shade(vec2 uv, float rot){
+  vec2 q = (uv - .5) * vec2(uAsp, 1.);
+  float ca = cos(uAng), sa = sin(uAng);
+  vec2 qr = vec2(ca * q.x + sa * q.y, -sa * q.x + ca * q.y);
+  G g = pat(qr);
+  if (uIrr > 0. && uType <= 4){
+    vec2 r1 = hash22(g.id + uSeed), r2 = hash22(g.id * 1.7 + uSeed + 3.1);
+    g.s = g.s * (1. + uIrr * (r1.x - .5) * 1.4) + uIrr * (r2 - .5) * .9;
+  }
+  vec2 S = g.s * uRelief;
+  S = vec2(ca * S.x - sa * S.y, sa * S.x + ca * S.y);
+  if (uDef > 0.){
+    vec2 p = q * uDefSc + uSeed * 1.37; float e = .01;
+    float n0 = fbm(p), nx = fbm(p + vec2(e, 0.)), ny = fbm(p + vec2(0., e));
+    S += uDef * .35 * vec2(nx - n0, ny - n0) / e;
+  }
+  vec3 n = normalize(vec3(-S, 1.));
+  float cell = uType == 7 ? .15 : uCw;
+
+  vec3 acc = vec3(0.), ws = vec3(0.);
+  const int N = 12;
+  for (int i = 0; i < N; i++){
+    float w = (float(i) + .5) / float(N);
+    float ior = uIor * (1. + uDisp * .09 * (w - .5) * 2.);
+    vec3 r = refract(vec3(0., 0., -1.), n, 1. / ior);
+    vec2 off = r.xy / max(-r.z, .25) * uThick * cell;
+    float fa = rot + float(i) * 2.39996;
+    vec2 jit = vec2(cos(fa), sin(fa)) * sqrt(fract(float(i) * .618034 + .31)) * uFrostQ;
+    vec2 suv = (q + off + jit) / vec2(uAsp, 1.) + .5;
+    vec3 wt = spectrum(w);
+    acc += textureLod(uImg, suv, uLod).rgb * wt; ws += wt;
+  }
+  vec3 col = acc / ws;
+
+  col *= mix(vec3(1.), uTint, uTintK * clamp(.35 + g.h * 1.3, 0., 1.));
+  float em = 1. - smoothstep(0., uEdgeW, g.e);
+  col *= 1. - uEdge * em * .75;
+
+  vec3 Ld = normalize(vec3(cos(uLight), sin(uLight), 1.1));
+  vec3 Hv = normalize(Ld + vec3(0., 0., 1.));
+  float sp = pow(max(dot(n, Hv), 0.), uShine);
+  float fres = .04 + .96 * pow(1. - n.z, 5.);
+  vec3 rv = reflect(vec3(0., 0., -1.), n);
+  float env = clamp(.55 + 1.1 * dot(rv.xy, Ld.xy), 0., 1.);
+  col = mix(col, vec3(env), clamp(fres * uSpec * 2., 0., 1.));
+  col += sp * uSpec * 1.1;
+  col += uEdge * uSpec * .5 * em * max(dot(S / max(length(S), 1e-4), Ld.xy), 0.);
+  return col;
+}
+
+void main(){
+  if (uOrig == 1){ o = vec4(texture(uImg, vUv).rgb, 1.); return; }
+  float rot = hash12(gl_FragCoord.xy + uSeed) * 6.2832;
+  vec3 c = shade(vUv + uPx * vec2( .125,  .375), rot)
+         + shade(vUv + uPx * vec2(-.375,  .125), rot + 1.7)
+         + shade(vUv + uPx * vec2( .375, -.125), rot + 3.1)
+         + shade(vUv + uPx * vec2(-.125, -.375), rot + 4.6);
+  o = vec4(clamp(c * .25, 0., 1.), 1.);
+}`;
+
+const cv = $("out");
+const gl = cv.getContext("webgl2", { preserveDrawingBuffer:true, antialias:false, premultipliedAlpha:false });
+let prog = null, U = {}, srcTex = null, patTex = null, MAXTEX = 4096;
+
+function initGL(){
+  if (!gl) return false;
+  const sh = (type, src) => {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+  gl.bindAttribLocation(prog, 0, "aP"); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  const n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++){ const a = gl.getActiveUniform(prog, i); U[a.name] = gl.getUniformLocation(prog, a.name); }
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  MAXTEX = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+  srcTex = gl.createTexture(); patTex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, patTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255,255,255,255]));
+  gl.uniform1i(U.uImg, 0); gl.uniform1i(U.uPat, 1);
+  return true;
+}
+function upload(tex, unit, source, wrap){
+  gl.activeTexture(unit); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+}
+
+function setUniforms(W, H, orig){
+  const P = params(), asp = W / H;
+  const f = (n, v) => U[n] && gl.uniform1f(U[n], v), i = (n, v) => U[n] && gl.uniform1i(U[n], v);
+  i("uOrig", orig ? 1 : 0);
+  i("uType", P.type); i("uProf", P.prof);
+  gl.uniform2f(U.uPx, 1 / W, 1 / H); f("uAsp", asp);
+  const cw = asp / P.cols;
+  f("uCw", cw); f("uCh", (P.square || !(P.type === 1 || P.type === 5)) ? cw : 1 / P.rows);
+  f("uStag", P.type === 1 ? P.stag : 0);
+  f("uAng", P.ang * Math.PI / 180); f("uCurv", P.curv);
+  f("uThick", P.thick); f("uIor", P.ior); f("uRelief", P.relief);
+  const long = Math.max(asp, 1);
+  f("uFrostQ", P.frost * long / 1000);
+  f("uDisp", P.disp); f("uSpec", P.spec); f("uShine", P.shine); f("uLight", P.light * Math.PI / 180);
+  f("uEdge", P.edge); f("uEdgeW", P.edgew);
+  f("uIrr", P.irr); f("uDef", P.def); f("uDefSc", P.defsc);
+  f("uSeed", (P.seed % 997) * 1.618);
+  if (U.uTint) gl.uniform3f(U.uTint, P.tint[0], P.tint[1], P.tint[2]);
+  f("uTintK", P.tintk);
+  f("uPatAsp", PAT.asp); f("uPatLod", P.patLod); i("uPatInv", P.patInv ? 1 : 0);
+  const srcLong = Math.max(S.srcW, S.srcH), outLong = Math.max(W, H);
+  const base = Math.max(0, Math.log2(srcLong / outLong));
+  const fpx = P.frost / 1000 * srcLong;
+  f("uLod", Math.max(base, Math.log2(Math.max(1, fpx * .3))));
+}
+
+function sizeFor(L){
+  const r = S.srcW / S.srcH;
+  return r >= 1 ? [L, Math.max(8, Math.round(L / r))] : [Math.max(8, Math.round(L * r)), L];
+}
+
+let raf = 0;
+function schedule(){ cancelAnimationFrame(raf); raf = requestAnimationFrame(() => render(false)); }
+function render(orig){
+  syncUI();
+  if (!S.ready) return;
+  const [W, H] = sizeFor(+$("prev").value);
+  if (cv.width !== W || cv.height !== H){ cv.width = W; cv.height = H; zoomApply(); }
+  const t0 = performance.now();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(prog);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, srcTex);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, patTex);
+  setUniforms(W, H, orig);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  S.W = W; S.H = H;
+  $("stSize").textContent = `${W} × ${H} px`;
+  $("stTime").textContent = `${Math.max(1, Math.round(performance.now() - t0))} ms`;
+}
+
+/* rendu hors écran, par bandes (évite que le pilote coupe un calcul trop long) */
+async function renderTo(L){
+  let [W, H] = sizeFor(L);
+  const lim = Math.min(MAXTEX, Math.max(S.srcW, S.srcH) * 2);
+  if (Math.max(W, H) > lim){ const k = lim / Math.max(W, H); W = Math.round(W * k); H = Math.round(H * k); }
+  const tex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, W, H);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(prog);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, srcTex);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, patTex);
+  setUniforms(W, H, false);
+  gl.enable(gl.SCISSOR_TEST);
+  const band = 192;
+  for (let y = 0; y < H; y += band){
+    gl.scissor(0, y, W, Math.min(band, H - y));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if ((y / band) % 6 === 5){ gl.finish(); busy(true, `Calcul de l'export · ${Math.round(y / H * 100)} %`); await tick(); }
+  }
+  gl.disable(gl.SCISSOR_TEST);
+  const px = new Uint8Array(W * H * 4);
+  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.deleteFramebuffer(fb); gl.deleteTexture(tex);
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const ctx = c.getContext("2d"), img = ctx.createImageData(W, H), row = W * 4;
+  for (let y = 0; y < H; y++) img.data.set(px.subarray((H - 1 - y) * row, (H - y) * row), y * row);
+  ctx.putImageData(img, 0, 0);
+  schedule();
+  return c;
+}
+
+/* ================= aléatoire ================= */
+function randomize(items){
+  items.forEach(it => {
+    const [a, b] = it.rnd;
+    let v = a + Math.random() * (b - a);
+    if (it.id === "ang"){ const r = Math.random(); v = r < .45 ? 0 : r < .7 ? 90 : r < .85 ? 45 : v; }
+    if (it.id === "frost" && Math.random() < .6) v = 0;
+    if (it.id === "stag" && Math.random() < .5) v = 0;
+    v = Math.round(v / it.step) * it.step;
+    setVal(it.id, +v.toFixed(4));
+  });
+  $("preset").value = ""; $("btnDelPreset").hidden = true;
+  schedule();
+}
+function randomMotif(){
+  const tv = ["0","0","0","1","1","2","3","4","5"][Math.floor(Math.random() * 9)];
+  $("type").value = tv;
+  $("prof").value = String([0,0,0,1,2,3,4][Math.floor(Math.random() * 7)]);
+  $("square").checked = Math.random() < .7;
+}
+$("btnRandAll").onclick = () => {
+  $("seed").value = 1 + Math.floor(Math.random() * 99999);
+  randomMotif(); randomize(ITEMS);
+};
+$("btnSeed").onclick = () => { $("seed").value = 1 + Math.floor(Math.random() * 99999); schedule(); };
+
+/* ================= préréglages ================= */
+$("preset").onchange = e => {
+  const v = e.target.value;
+  $("btnDelPreset").hidden = !v.startsWith("u:");
+  if (v.startsWith("u:")){ const u = STORE.presets.find(x => x.name === v.slice(2)); if (u) applyLook(u.look); return; }
+  const p = PRESETS[v]; if (!p) return;
+  ITEMS.forEach(it => setVal(it.id, p.v[it.id] !== undefined ? p.v[it.id] : it.val));
+  $("type").value = p.type;
+  if (p.prof !== undefined) $("prof").value = String(p.prof);
+  if (p.sq !== undefined) $("square").checked = p.sq;
+  schedule();
+};
+
+/* ================= mes verres, mes motifs (stockés dans ce navigateur) ================= */
+const KEY = "lbp-verre-v1", PATKEY = "lbp-verre-pat-";
+const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
+const lsDel = k => { try { localStorage.removeItem(k); } catch {} };
+let STORE = { presets:[], patterns:[] };
+try { const j = JSON.parse(lsGet(KEY)); if (j && Array.isArray(j.presets)) STORE = Object.assign(STORE, j); } catch {}
+function persist(){ if (!lsSet(KEY, JSON.stringify(STORE))) toast("Stockage du navigateur plein"); }
+
+function currentLook(){
+  const L = { v:{} };
+  ITEMS.forEach(it => L.v[it.id] = +els[it.id].value);
+  L.type = $("type").value; L.prof = +$("prof").value; L.square = $("square").checked;
+  L.seed = +$("seed").value; L.tint = $("tint").value; L.tintk = +$("tintk").value;
+  L.patLod = +$("patLod").value; L.patInv = $("patInv").checked;
+  return L;
+}
+function applyLook(L){
+  ITEMS.forEach(it => setVal(it.id, L.v[it.id] !== undefined ? L.v[it.id] : it.val));
+  if ([...$("type").options].some(o => o.value === L.type)) $("type").value = L.type;
+  else { $("type").value = "0"; if (String(L.type).startsWith("p:")) toast("Motif de ce verre introuvable dans ce navigateur"); }
+  $("prof").value = String(L.prof || 0); $("square").checked = L.square !== false;
+  if (L.seed) $("seed").value = L.seed;
+  if (L.tint) $("tint").value = L.tint;
+  $("tintk").value = L.tintk || 0; $("tintkV").textContent = (+$("tintk").value).toFixed(2);
+  if (L.patLod !== undefined){ $("patLod").value = L.patLod; $("patLodV").textContent = (+L.patLod).toFixed(1); }
+  $("patInv").checked = !!L.patInv;
+  onType();
+}
+function renderPresets(){
+  const sel = $("preset"), cur = sel.value;
+  sel.innerHTML = '<option value="">Choisir un verre…</option>';
+  const mk = (label, list, pre) => {
+    if (!list.length) return;
+    const g = document.createElement("optgroup"); g.label = label;
+    list.forEach(n => { const o = document.createElement("option"); o.value = pre + n; o.textContent = n; g.appendChild(o); });
+    sel.appendChild(g);
+  };
+  mk("mes verres", STORE.presets.map(p => p.name), "u:");
+  mk("verres intégrés", Object.keys(PRESETS), "");
+  if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+  $("btnDelPreset").hidden = !sel.value.startsWith("u:");
+}
+$("btnSavePreset").onclick = () => {
+  const name = $("presetName").value.trim().replace(/\s+/g, " ").slice(0, 40);
+  if (!name){ $("presetName").focus(); toast("Donnez un nom au verre"); return; }
+  const i = STORE.presets.findIndex(p => p.name === name);
+  const entry = { name, look:currentLook() };
+  if (i >= 0) STORE.presets[i] = entry; else STORE.presets.unshift(entry);
+  persist(); renderPresets(); $("preset").value = "u:" + name; $("btnDelPreset").hidden = false;
+  $("presetName").value = "";
+  toast(i >= 0 ? `« ${name} » mis à jour` : `« ${name} » enregistré`);
+};
+$("presetName").addEventListener("keydown", e => { if (e.key === "Enter") $("btnSavePreset").click(); });
+function confirmBtn(b, label, fn){
+  if (b.dataset.confirm !== "1"){ b.dataset.confirm = "1"; b.textContent = "confirmer la suppression"; setTimeout(() => { b.dataset.confirm = ""; b.textContent = label; }, 3000); return; }
+  b.dataset.confirm = ""; b.textContent = label; fn();
+}
+$("btnDelPreset").onclick = () => {
+  const v = $("preset").value; if (!v.startsWith("u:")) return;
+  confirmBtn($("btnDelPreset"), "supprimer ce verre", () => {
+    STORE.presets = STORE.presets.filter(p => p.name !== v.slice(2));
+    persist(); $("preset").value = ""; renderPresets(); toast("Verre supprimé");
+  });
+};
+
+/* motifs : liste dans le menu « type de verre » */
+function renderTypes(){
+  const sel = $("type"), cur = sel.value || "0";
+  sel.innerHTML = "";
+  const g1 = document.createElement("optgroup"); g1.label = "verres paramétriques";
+  TYPES.forEach(([v, n]) => { const o = document.createElement("option"); o.value = v; o.textContent = n; g1.appendChild(o); });
+  sel.appendChild(g1);
+  if (STORE.patterns.length){
+    const g2 = document.createElement("optgroup"); g2.label = "mes motifs";
+    STORE.patterns.forEach(p => { const o = document.createElement("option"); o.value = "p:" + p.id; o.textContent = p.name; g2.appendChild(o); });
+    sel.appendChild(g2);
+  }
+  sel.value = [...sel.options].some(o => o.value === cur) ? cur : "0";
+}
+function loadPattern(id){
+  if (PAT.id === id && PAT.ok) return;
+  const data = lsGet(PATKEY + id);
+  PAT.id = id; PAT.ok = false;
+  if (!data || !gl) return;
+  const img = new Image();
+  img.onload = () => {
+    if (PAT.id !== id) return;
+    upload(patTex, gl.TEXTURE1, img, gl.REPEAT);
+    PAT.asp = img.naturalHeight / img.naturalWidth; PAT.ok = true; schedule();
+  };
+  img.src = data;
+}
+function onType(){
+  const v = $("type").value;
+  if (v.startsWith("p:")) loadPattern(v.slice(2));
+  schedule();
+}
+$("type").addEventListener("input", onType);
+$("btnPatAdd").onclick = () => $("patFile").click();
+$("patFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const img = await readImage(f, 1024);
+    const sc = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(img.naturalWidth * sc)); c.height = Math.max(1, Math.round(img.naturalHeight * sc));
+    const x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height);
+    x.drawImage(img, 0, 0, c.width, c.height);
+    const data = c.toDataURL("image/png").length < 1.8e6 ? c.toDataURL("image/png") : c.toDataURL("image/jpeg", .92);
+    const id = "m" + Date.now().toString(36);
+    if (!lsSet(PATKEY + id, data)){ toast("Stockage plein : supprimez un motif"); return; }
+    const name = f.name.replace(/\.[^.]+$/, "").slice(0, 30) || "motif";
+    STORE.patterns.push({ id, name }); persist();
+    renderTypes(); $("type").value = "p:" + id; PAT.id = null; onType();
+    toast(`Motif « ${name} » ajouté`);
+  } catch { toast("Image de motif illisible"); }
+};
+$("btnPatDel").onclick = () => {
+  const v = $("type").value; if (!v.startsWith("p:")) return;
+  confirmBtn($("btnPatDel"), "supprimer ce motif", () => {
+    const id = v.slice(2);
+    STORE.patterns = STORE.patterns.filter(p => p.id !== id); lsDel(PATKEY + id);
+    persist(); $("type").value = "0"; renderTypes(); onType(); toast("Motif supprimé");
+  });
+};
+
+/* sauvegarde / restauration */
+$("btnBackup").onclick = () => {
+  const out = { app:"verre", version:1, presets:STORE.presets,
+    patterns:STORE.patterns.map(p => ({ id:p.id, name:p.name, data:lsGet(PATKEY + p.id) })).filter(p => p.data) };
+  download(new Blob([JSON.stringify(out)], { type:"application/json" }), "verre-mes-reglages.json");
+};
+$("btnRestore").onclick = () => $("restoreFile").click();
+$("restoreFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (j.app !== "verre") throw 0;
+    let np = 0, nm = 0;
+    (j.presets || []).forEach(p => { if (p && p.name && p.look && !STORE.presets.some(x => x.name === p.name)){ STORE.presets.push({ name:String(p.name).slice(0,40), look:p.look }); np++; } });
+    (j.patterns || []).forEach(p => {
+      if (!p || !/^m[0-9a-z]+$/.test(p.id) || typeof p.data !== "string" || !p.data.startsWith("data:image/")) return;
+      if (STORE.patterns.some(x => x.id === p.id)) return;
+      if (lsSet(PATKEY + p.id, p.data)){ STORE.patterns.push({ id:p.id, name:String(p.name || "motif").slice(0,30) }); nm++; }
+    });
+    persist(); renderPresets(); renderTypes();
+    toast(`Restauré : ${np} verre${np > 1 ? "s" : ""}, ${nm} motif${nm > 1 ? "s" : ""}`);
+  } catch { toast("Ce fichier n'est pas une sauvegarde Verre"); }
+};
+
+/* ================= chargement ================= */
+async function readImage(f, svgSide){
+  const isSvg = f.type === "image/svg+xml" || /\.svg$/i.test(f.name);
+  let url;
+  if (isSvg){
+    const doc = new DOMParser().parseFromString(await f.text(), "image/svg+xml");
+    const svg = doc.documentElement;
+    if (svg.nodeName.toLowerCase() !== "svg") throw 0;
+    let w = parseFloat(svg.getAttribute("width")), h = parseFloat(svg.getAttribute("height"));
+    const vb = svg.getAttribute("viewBox");
+    if (vb){ const p = vb.trim().split(/[\s,]+/).map(Number); if (!(w > 0 && h > 0) || /%/.test(svg.getAttribute("width") || "")){ w = p[2]; h = p[3]; } }
+    if (!(w > 0 && h > 0)) w = h = 1000;
+    if (!vb) svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    const sc = svgSide / Math.max(w, h);
+    svg.setAttribute("width", w * sc); svg.setAttribute("height", h * sc);
+    url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type:"image/svg+xml" }));
+  } else {
+    if (!f.type.startsWith("image/")) throw 0;
+    url = URL.createObjectURL(f);
+  }
+  return await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = url; });
+}
+function setImage(img, name){
+  if (!gl){ toast("WebGL 2 indisponible dans ce navigateur"); return; }
+  const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+  const sc = Math.min(1, Math.min(4096, MAXTEX) / Math.max(iw, ih));
+  const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(iw * sc)); c.height = Math.max(1, Math.round(ih * sc));
+  const x = c.getContext("2d"); x.fillStyle = "#fdfdfd"; x.fillRect(0, 0, c.width, c.height);   // transparence → fond clair
+  x.imageSmoothingQuality = "high"; x.drawImage(img, 0, 0, c.width, c.height);
+  upload(srcTex, gl.TEXTURE0, c, gl.MIRRORED_REPEAT);
+  S.srcW = c.width; S.srcH = c.height; S.name = name || "image"; S.ready = true;
+  $("thumb").src = c.toDataURL("image/jpeg", .7); $("thumb").hidden = false; $("thumbEmpty").hidden = true;
+  $("srcMeta").textContent = `${S.name} · ${iw}×${ih} px`;
+  $("empty").hidden = true; $("frame").hidden = false;
+  zoomReset(); schedule();
+}
+async function loadFile(f){
+  if (!f) return;
+  try { setImage(await readImage(f, 4096), f.name); }
+  catch { toast("Impossible de lire ce fichier"); }
+}
+async function demo(){
+  try { await document.fonts.load('600 200px "Allo"'); await document.fonts.load('italic 58px "Piazzolla"'); } catch {}
+  const c = document.createElement("canvas"); c.width = 1600; c.height = 1000;
+  const x = c.getContext("2d");
+  x.fillStyle = "#fdfdfd"; x.fillRect(0, 0, 1600, 1000);
+  x.fillStyle = "#2A3DFF";
+  x.beginPath(); x.arc(400, 500, 260, 0, Math.PI * 2); x.fill();
+  x.fillStyle = "#0f0f0f";
+  for (let i = 0; i < 9; i++) x.fillRect(760, 170 + i * 26, 700, 6);
+  x.font = '600 250px "Allo", system-ui, sans-serif'; x.textBaseline = "middle";
+  x.fillText("verre", 740, 560);
+  x.font = 'italic 64px "Piazzolla", Georgia, serif';
+  x.fillText("réfraction, loicbp.fr", 760, 790);
+  x.fillStyle = "#fdfdfd";
+  x.beginPath(); x.arc(400, 500, 95, 0, Math.PI * 2); x.fill();
+  const img = new Image();
+  img.onload = () => setImage(img, "demo.png");
+  img.src = c.toDataURL();
+}
+
+/* ================= zoom de l'aperçu ================= */
+const Z = { z:1, tx:0, ty:0, tipShown:false };
+const stageEl = $("view"), frameEl = $("frame");
+const fitTo100 = () => cv.clientWidth ? cv.width / cv.clientWidth : 1;
+function zoomApply(){
+  frameEl.style.transform = Z.z === 1 && !Z.tx && !Z.ty ? "" : `translate(${Z.tx}px, ${Z.ty}px) scale(${Z.z})`;
+  stageEl.classList.toggle("zoomed", Z.z > 1.001);
+  const r = Z.z / fitTo100();
+  cv.classList.toggle("px", r > 1.5);
+  $("btnZoom").dataset.label = Z.z <= 1.001 ? "Zoom : ajusté" : `Zoom : ${Math.round(r * 100)} %`;
+  if (r > 1.2 && +$("prev").value < 1600 && !Z.tipShown){ Z.tipShown = true; toast("Pour plus de détail : qualité de l'aperçu « fine »"); }
+}
+function zoomReset(){ Z.z = 1; Z.tx = Z.ty = 0; zoomApply(); }
+function zoomAt(nz, sx, sy){
+  nz = Math.min(Math.max(nz, 1), 12 * fitTo100());
+  if (nz <= 1.001){ zoomReset(); return; }
+  const rc = frameEl.getBoundingClientRect();
+  if (sx === undefined){ sx = rc.left + rc.width / 2; sy = rc.top + rc.height / 2; }
+  const cx = rc.left + rc.width / 2, cy = rc.top + rc.height / 2, f = 1 - nz / Z.z;
+  Z.tx += (sx - cx) * f; Z.ty += (sy - cy) * f; Z.z = nz;
+  zoomApply();
+}
+$("btnZoom").onclick = () => {
+  if (!S.ready) return;
+  const one = fitTo100(), steps = [1, one, one * 2].filter((v, i, a) => i === 0 || v > a[i - 1] * 1.05);
+  const i = steps.findIndex(v => Math.abs(v - Z.z) < .02);
+  const nz = steps[(i + 1) % steps.length];
+  if (nz === 1) zoomReset(); else zoomAt(nz);
+};
+stageEl.addEventListener("wheel", e => {
+  if (!S.ready || frameEl.hidden) return;
+  e.preventDefault();
+  zoomAt(Z.z * Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0025)), e.clientX, e.clientY);
+}, { passive:false });
+stageEl.addEventListener("dblclick", e => {
+  if (!S.ready) return;
+  if (Z.z > 1.001) zoomReset(); else zoomAt(Math.max(2, fitTo100()), e.clientX, e.clientY);
+});
+const ptrs = new Map(); let drag = null;
+stageEl.addEventListener("pointerdown", e => {
+  if (!S.ready || e.target.closest("button, .empty")) return;
+  ptrs.set(e.pointerId, { x:e.clientX, y:e.clientY });
+  if (ptrs.size === 2){ const [a, b] = [...ptrs.values()]; drag = { pinch:Math.hypot(a.x - b.x, a.y - b.y), z:Z.z }; }
+  else if (Z.z > 1.001){ drag = { x:e.clientX, y:e.clientY, tx:Z.tx, ty:Z.ty }; stageEl.classList.add("grabbing"); }
+  if (drag){ frameEl.classList.add("dragging"); stageEl.setPointerCapture(e.pointerId); }
+});
+stageEl.addEventListener("pointermove", e => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, { x:e.clientX, y:e.clientY });
+  if (!drag) return;
+  if (drag.pinch && ptrs.size === 2){
+    const [a, b] = [...ptrs.values()];
+    zoomAt(drag.z * Math.hypot(a.x - b.x, a.y - b.y) / drag.pinch, (a.x + b.x) / 2, (a.y + b.y) / 2);
+  } else if (!drag.pinch){ Z.tx = drag.tx + e.clientX - drag.x; Z.ty = drag.ty + e.clientY - drag.y; zoomApply(); }
+});
+const endPtr = e => {
+  ptrs.delete(e.pointerId);
+  if (ptrs.size === 0){ drag = null; frameEl.classList.remove("dragging"); stageEl.classList.remove("grabbing"); }
+};
+["pointerup", "pointercancel"].forEach(ev => stageEl.addEventListener(ev, endPtr));
+window.addEventListener("keydown", e => {
+  if (!S.ready || e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = e.target; if (t && (t.tagName === "INPUT" && /^(text|number)$/.test(t.type) || t.tagName === "TEXTAREA")) return;
+  if (e.key === "+" || e.key === "=") zoomAt(Z.z * 1.5);
+  else if (e.key === "-") zoomAt(Z.z / 1.5);
+  else if (e.key === "0") zoomReset();
+});
+
+/* ================= exports ================= */
+function baseName(){ return (S.name || "verre").replace(/\.[^.]+$/, "").replace(/[^\w\-]+/g, "_").slice(0, 40) || "verre"; }
+async function makePng(){
+  busy(true, "Calcul de l'export…"); await tick();
+  try {
+    const c = await renderTo(+$("expRes").value);
+    const b = await new Promise(ok => c.toBlob(ok, "image/png"));
+    busy(false);
+    if (!b) throw 0;
+    return Object.assign(b, { W:c.width, H:c.height });
+  } catch (e) { busy(false); toast("Mémoire insuffisante : baissez la taille de l'export"); throw e; }
+}
+$("btnPng").onclick = () => {
+  if (!S.ready){ toast("Importez d'abord une image"); return; }
+  makePng().then(b => download(b, `${baseName()}-verre-${b.W}x${b.H}.png`), () => {});
+};
+$("btnCopy").onclick = () => {
+  if (!S.ready){ toast("Importez d'abord une image"); return; }
+  const l = LB();
+  if (l && l.copy) l.copy({ "image/png": makePng() }, "Image copiée : ⌘V dans Illustrator");
+};
+$("expRes").addEventListener("change", () => {
+  $("stWarn").textContent = +$("expRes").value >= 4000 ? "Export 4000 px : quelques secondes." : "";
+});
+
+/* ================= original (maintenir) ================= */
+const orig = $("btnOrig");
+orig.addEventListener("pointerdown", e => { e.preventDefault(); if (S.ready) render(true); });
+["pointerup", "pointerleave", "pointercancel"].forEach(ev => orig.addEventListener(ev, () => { if (S.ready) schedule(); }));
+
+/* ================= liaisons ================= */
+buildPanel();
+["prof", "square", "seed", "tint", "patInv", "prev"].forEach(id => $(id).addEventListener("input", schedule));
+$("tintk").addEventListener("input", () => { $("tintkV").textContent = (+$("tintk").value).toFixed(2); schedule(); });
+$("patLod").addEventListener("input", () => { $("patLodV").textContent = (+$("patLod").value).toFixed(1); schedule(); });
+const pick = () => $("file").click();
+$("btnPick").onclick = $("btnPick2").onclick = pick;
+$("btnDemo").onclick = demo;
+$("file").onchange = e => { loadFile(e.target.files[0]); e.target.value = ""; };
+document.addEventListener("DOMContentLoaded", () => {
+  const l = LB(); if (!l) return;
+  l.onFile(loadFile, { label:"Déposez l'image" });
+  $("btnPaste").onclick = () => l.pasteFromClipboard(loadFile);
+});
+
+let glOk = false;
+try { glOk = initGL(); } catch (e) { console.error(e); }
+if (!glOk){
+  $("emptyTitle").textContent = "Ce navigateur ne gère pas WebGL 2";
+  $("emptyText").textContent = "Verre calcule la réfraction sur la carte graphique : essayez Chrome, Safari ou Firefox à jour.";
+  $("btnPick2").disabled = $("btnDemo").disabled = true;
+}
+renderTypes(); renderPresets(); syncUI();
+})();
+</script>
+<script src="/assets/lbp-shell.js"></script>
+</body>
+</html>

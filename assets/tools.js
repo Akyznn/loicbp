@@ -16,5 +16,6 @@ window.LBP_TOOLS = [
   { name: "Motion · animation de logos", file: "tools/motion-logo.html", img: "assets/previews/motion-logo.webp", desc: "" },
   { name: "Imposition — PDF en livret", file: "tools/imposition.html", img: "assets/previews/imposition.webp", desc: "livret, cahiers, zine" },
   { name: "Studio Rendu — rendu 3D réaliste", file: "tools/rendu.html", img: "", desc: "OBJ/STL, matériaux, path tracing, PNG sans fond" },
-  { name: "Tirage — trames, couches, repérage", file: "tools/tirage.html", img: "assets/previews/tirage.webp", desc: "simulation riso, offset, sérigraphie ; décalage par couche, séparations" }
+  { name: "Tirage — trames, couches, repérage", file: "tools/tirage.html", img: "assets/previews/tirage.webp", desc: "simulation riso, offset, sérigraphie ; décalage par couche, séparations" },
+  { name: "Verre — réfraction, motif, lumière", file: "tools/verre.html", img: "assets/previews/verre.webp", desc: "verre cannelé, carreaux, martelé, motifs perso ; dispersion, dépoli, export PNG" }
 ];
