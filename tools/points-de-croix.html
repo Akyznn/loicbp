@@ -451,6 +451,7 @@ function svgPainter(){
     },
     // toujours vectoriel : un seul symbole (la forme du point) en aplat de la couleur du fil
     motif(k, x, y, s, op = 1){
+      if (k === "sh") return;                            // pas d'ombre portée en SVG : une seule forme par point
       const v = ptVector();
       if (!syms.has("pt")){ syms.add("pt"); defs.push(`<symbol id="pt" viewBox="${v.vb}" preserveAspectRatio="xMidYMid meet"><g fill="currentColor">${v.body}</g></symbol>`); }
       out.push(`<use xlink:href="#pt" x="${f2(x)}" y="${f2(y)}" width="${f2(s)}" height="${f2(s)}"${op < 1 ? ` opacity="${op}"` : ""} color="${k === "sh" ? INK : hex(S.pal[k])}"/>`);
