@@ -1,0 +1,1339 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>lbp — bavure v2</title>
+<script src="../analytics.js"></script>
+<script src="../gate.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Piazzolla:ital@0;1&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/lbp-shell.css">
+<style>
+/* propre à bavure : palettes d'encre, lignes d'enregistrement */
+.saverow{display:grid;grid-template-columns:1fr auto;gap:8px;margin:6px 0}
+.saverow input{grid-column:auto;width:100%;background:rgba(255,255,255,.8);border:1px solid rgba(15,15,15,.15);border-radius:4px;padding:.45em .7em;font-size:15px}
+.saverow input:focus{border-color:var(--blue);outline:none}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.pal{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
+.chip{position:relative;width:28px;height:28px;border-radius:50%;border:0;padding:0;background:var(--c);box-shadow:0 0 0 1px var(--line);transition:transform .2s var(--ease-out)}
+.chip:hover{transform:scale(1.12)}
+.chip[aria-pressed=true]{box-shadow:0 0 0 2px #fdfdfd,0 0 0 3.5px var(--blue)}
+.chip .x{position:absolute;top:-6px;right:-6px;width:16px;height:16px;border-radius:50%;background:var(--blue);color:#fff;
+  font:700 11px/16px var(--allo);text-align:center;opacity:0;transition:opacity .15s}
+.chip:hover .x,.pal.edit .chip .x{opacity:1}
+.chip.add{background:var(--check-a);color:var(--blue);box-shadow:inset 0 0 0 1.5px var(--blue);font:700 16px/28px var(--allo)}
+#view{overflow:hidden}
+#frame{transform-origin:50% 50%;transition:transform .18s var(--ease-out);will-change:transform}
+#frame.dragging{transition:none}
+.stage.zoomed{cursor:grab;touch-action:none}
+.stage.zoomed.grabbing{cursor:grabbing}
+#out.px{image-rendering:pixelated}
+.sublab{font-size:13px;font-style:italic;opacity:.6;margin-top:6px}
+@media (hover:none){.chip .x{opacity:1}}
+</style>
+</head>
+<body>
+<img id="cursor" src="/assets/curseur-main.png" onload="document.documentElement.classList.add('cc')" onerror="this.remove()" alt="" width="32" height="30" aria-hidden="true">
+<svg id="ring" aria-hidden="true"><rect class="rb"/><rect class="rw"/></svg>
+
+<header class="top">
+  <h1 data-ants>bavure v2</h1>
+  <p>encre, papier, halo</p>
+</header>
+<a class="back" href="../toolbox.html" data-umami-event="retour-toolbox">← toolbox</a>
+
+<main class="stage" id="view">
+  <div class="sheet">
+    <div class="frame" id="frame" hidden><canvas id="out"></canvas></div>
+    <div class="empty" id="empty">
+      <svg aria-hidden="true"><rect class="rb" x=".5" y=".5" width="99%" height="99%"/><rect class="rw" x=".5" y=".5" width="99%" height="99%"/></svg>
+      <b>Déposez un SVG, un PNG ou un GIF</b>
+      <p>un logo, un pictogramme, un mot… ou copiez-le dans Illustrator et collez ici (⌘V)</p>
+      <div class="row">
+        <button class="btn" id="btnPick2">Choisir un fichier</button>
+        <button class="btn ghost" id="btnDemo">Essayer la démo</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<aside class="panel" aria-label="Réglages">
+  <section class="grp">
+    <h2>Source</h2>
+    <div class="thumb">
+      <div class="box"><img id="thumb" alt="" hidden><span id="thumbEmpty" style="opacity:.35">+</span></div>
+      <div class="meta" id="srcMeta">Aucune image</div>
+    </div>
+    <div class="ctl wide"><label for="mode">Ce qui fait l'encre</label>
+      <select id="mode">
+        <option value="auto">Auto (transparence ou sombre)</option>
+        <option value="alpha">Zones opaques</option>
+        <option value="lum">Zones sombres</option>
+        <option value="lumInv">Zones claires</option>
+      </select></div>
+    <div class="ctl" id="thrRow"><label for="thr">Seuil de luminance</label><span class="val" id="thrV">0.50</span>
+      <input type="range" id="thr" min="0.05" max="0.95" step="0.01" value="0.5"></div>
+    <div class="ctl"><label for="margin">Marge autour</label><span class="val" id="marginV">8 %</span>
+      <input type="range" id="margin" min="0" max="25" step="1" value="8"></div>
+    <div class="ctl inline"><input type="checkbox" id="invert"><label for="invert">Inverser contenu et fond</label></div>
+  </section>
+
+  <section class="grp">
+    <h2>Préréglages</h2>
+    <div class="ctl wide"><select id="preset" aria-label="Préréglage"><option value="">Choisir un rendu…</option></select></div>
+    <div class="saverow">
+      <input type="text" id="presetName" placeholder="nom de mon rendu" maxlength="40" aria-label="Nom du rendu à enregistrer">
+      <button class="btn" id="btnSavePreset">enregistrer</button>
+    </div>
+    <div class="btnrow"><button class="btn ghost" id="btnDelPreset" hidden>supprimer ce rendu</button></div>
+    <div class="seedrow">
+      <input type="number" id="seed" value="1" min="1" max="99999" aria-label="Graine">
+      <button class="btn ghost" id="btnSeed">Nouvelle graine</button>
+    </div>
+    <p class="hint">Même graine et mêmes réglages donnent le même rendu. Le dé bleu d'un groupe ne randomise que lui. Vos rendus, encres et textures restent dans ce navigateur.</p>
+    <div class="btnrow">
+      <button class="btn ghost" id="btnBackup">sauvegarder (.json)</button>
+      <button class="btn ghost" id="btnRestore">restaurer</button>
+      <input type="file" id="restoreFile" accept=".json,application/json" hidden>
+    </div>
+  </section>
+
+  <div id="dyn"></div>
+
+  <section class="grp">
+    <h2>Couleurs</h2>
+    <div class="seg" id="cmodeSeg">
+      <button data-v="ink" aria-pressed="true">Encre unique</button>
+      <button data-v="src" aria-pressed="false">Couleurs d'origine</button>
+    </div>
+    <div class="swatches">
+      <label class="sw" id="inkSw"><input type="color" id="ink" value="#0f0f0f"> Encre</label>
+      <label class="sw"><input type="color" id="paper" value="#f4f1ea"> Papier</label>
+    </div>
+    <p class="sublab">mes encres : un clic pour l'appliquer, + pour garder l'encre actuelle</p>
+    <div class="pal" id="inkPal"></div>
+    <div class="ctl inline"><input type="checkbox" id="transp"><label for="transp">Fond transparent</label></div>
+  </section>
+
+  <section class="grp" id="gifGrp" hidden>
+    <h2>GIF animé</h2>
+    <div class="ctl"><label for="gframe">Image de réglage</label><span class="val" id="gframeV">1 / 1</span>
+      <input type="range" id="gframe" min="1" max="1" step="1" value="1"></div>
+    <div class="ctl wide"><label>Texture d'une image à l'autre</label></div>
+    <div class="seg" id="gTexSeg">
+      <button data-v="fixed" aria-pressed="true">fixe</button>
+      <button data-v="live" aria-pressed="false">vivante</button>
+    </div>
+    <div class="ctl wide"><label for="gifRes">Taille du gif (côté long)</label>
+      <select id="gifRes"><option value="400">400 px</option><option value="600" selected>600 px</option><option value="800">800 px</option><option value="1000">1000 px</option></select></div>
+    <p class="hint">Réglez sur l'image de votre choix : l'effet s'applique ensuite à toutes. « Vivante » fait bouger le grain et les bords à chaque image, comme un film image par image. Avec fond transparent, les bords du gif sont nets (pas de demi-transparence en gif).</p>
+  </section>
+
+  <section class="grp">
+    <h2>Aperçu &amp; export</h2>
+    <div class="ctl wide"><label for="prev">Qualité de l'aperçu</label>
+      <select id="prev"><option value="600">Rapide · 600 px</option><option value="900" selected>Normale · 900 px</option><option value="1300">Fine · 1300 px</option></select></div>
+    <div class="ctl wide"><label for="expRes">Taille de l'export (côté long)</label>
+      <select id="expRes"><option value="1000">1000 px</option><option value="2000" selected>2000 px</option><option value="3000">3000 px</option><option value="4000">4000 px</option></select></div>
+    <div class="ctl wide"><label>Le bouton copier copie</label></div>
+    <div class="seg" id="copySeg">
+      <button data-v="png" aria-pressed="true">l'image (png)</button>
+      <button data-v="svg" aria-pressed="false">le vecteur (svg)</button>
+    </div>
+    <p class="hint">Depuis Illustrator : sélectionnez, ⌘C, puis ⌘V ici. Vectorisez le texte avant (⌘⇧O) pour garder la bonne typo.</p>
+    <p class="hint">Distances calibrées pour une image de 1000 px : le rendu est identique à toutes les tailles. Le SVG garde la silhouette, en une couleur.</p>
+  </section>
+  <div class="stats"><span>Aperçu <span id="stSize">—</span></span><span>Calcul <span id="stTime">—</span></span><span id="stWarn"></span></div>
+</aside>
+
+<nav class="dock" aria-label="Actions">
+  <button class="di" id="btnPick" data-label="Importer" data-umami-event="bavure-import">
+    <svg viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 14v4.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V14"/></svg></button>
+  <button class="di" id="btnPaste" data-label="Coller (⌘V)" data-umami-event="bavure-coller">
+    <svg viewBox="0 0 24 24"><rect x="5.5" y="5" width="13" height="16" rx="2"/><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1M9 11h6M9 15h4"/></svg></button>
+  <button class="di" id="btnRandAll" data-label="Tout randomiser" data-umami-event="bavure-random">
+    <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r=".9" fill="#0f0f0f"/><circle cx="15" cy="15" r=".9" fill="#0f0f0f"/><circle cx="15" cy="9" r=".9" fill="#0f0f0f"/><circle cx="9" cy="15" r=".9" fill="#0f0f0f"/><circle cx="12" cy="12" r=".9" fill="#0f0f0f"/></svg></button>
+  <button class="di" id="btnZoom" data-label="Zoom : ajusté">
+    <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></svg></button>
+  <button class="di" id="btnOrig" data-label="Maintenir : original">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="#0f0f0f"/></svg></button>
+  <span class="sep"></span>
+  <button class="di" id="btnCopy" data-label="Copier le résultat" data-umami-event="bavure-copier">
+    <svg viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6A2 2 0 0 0 13.5 4H6A2 2 0 0 0 4 6v7.5a2 2 0 0 0 2 2h2.5"/></svg></button>
+  <button class="di key" id="btnGif" data-label="Exporter en GIF" data-umami-event="bavure-gif" hidden>GIF</button>
+  <button class="di key" id="btnPng" data-label="Exporter en PNG" data-umami-event="bavure-png">PNG</button>
+  <button class="di" id="btnSvg" data-label="Exporter en SVG" data-umami-event="bavure-svg">SVG</button>
+</nav>
+<input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.svg,.gif" hidden>
+
+<script>
+(() => {
+"use strict";
+
+/* ================= paramètres ================= */
+// rnd : plage utilisée par l'aléatoire (plus sage que la plage du curseur)
+const GROUPS = [
+  { name:"Encre", items:[
+    {id:"amount", label:"Quantité d'encre",     min:.3,   max:1.6, step:.01, val:1.1, rnd:[.8,1.3], dec:2},
+    {id:"spread", label:"Étalement",            min:0,    max:30,  step:.5,  val:5,    rnd:[1,10], dec:1},
+    {id:"absorb", label:"Absorption du papier", min:0,    max:1,   step:.01, val:.7,   rnd:[.2,1], dec:2},
+    {id:"round",  label:"Arrondi",              min:0,    max:12,  step:.5,  val:1.5,  rnd:[0,4], dec:1},
+    {id:"soft",   label:"Douceur du bord",      min:0,    max:.3,  step:.005,val:.08,  rnd:[.01,.1], dec:3},
+    {id:"rough",  label:"Rugosité",             min:0,    max:10,  step:.1,  val:.8,   rnd:[0,3], dec:1},
+    {id:"rscale", label:"Échelle de rugosité",  min:.5,   max:30,  step:.5,  val:3,    rnd:[1,10], dec:1},
+  ]},
+  { name:"Capillarité", items:[
+    {id:"fib",    label:"Fibres",               min:0,    max:1,   step:.01, val:.45,  rnd:[0,.8], dec:2},
+    {id:"flen",   label:"Longueur",             min:2,    max:60,  step:1,   val:9,    rnd:[4,24]},
+  ]},
+  { name:"Halo", items:[
+    {id:"halo",   label:"Halo",                 min:0,    max:1.5, step:.01, val:.85,  rnd:[0,1.1], dec:2},
+    {id:"hreach", label:"Portée du halo",       min:2,    max:80,  step:1,   val:16,   rnd:[6,30]},
+  ]},
+  { name:"Charge", items:[
+    {id:"dens",   label:"Densité",              min:.2,   max:1,   step:.01, val:.95,  rnd:[.7,1], dec:2},
+    {id:"mot",    label:"Marbrure",             min:0,    max:1,   step:.01, val:.3,   rnd:[0,.6], dec:2},
+    {id:"mscale", label:"Échelle de marbrure",  min:2,    max:200, step:1,   val:30,   rnd:[8,80]},
+    {id:"pool",   label:"Bord chargé",          min:0,    max:1,   step:.01, val:.1,   rnd:[0,.7], dec:2},
+    {id:"poolr",  label:"Largeur du bord chargé", min:.5, max:20,  step:.5,  val:3,    rnd:[1,8], dec:1},
+    {id:"drop",   label:"Lacunes",              min:0,    max:1,   step:.01, val:0,    rnd:[0,.4], dec:2},
+    {id:"dsize",  label:"Taille des lacunes",   min:.5,   max:12,  step:.5,  val:2,    rnd:[1,5], dec:1},
+  ]},
+  { name:"Papier", items:[
+    {id:"rel",    label:"Relief (lumière rasante)", min:0, max:1.5, step:.01, val:.55,  rnd:[.2,.9], dec:2},
+    {id:"acc",    label:"Accroche de l'encre",  min:0,    max:1,   step:.01, val:.25,  rnd:[0,.8], dec:2},
+    {id:"pscale", label:"Échelle du papier",    min:.4,   max:3,   step:.05, val:1,    rnd:[.7,1.6], dec:2},
+  ]},
+  { name:"Éclaboussures", items:[
+    {id:"splat",  label:"Nombre",               min:0,    max:1500,step:1,   val:0,    rnd:[0,80]},
+    {id:"ssize",  label:"Taille",               min:.3,   max:10,  step:.1,  val:2,    rnd:[.5,4], dec:1},
+    {id:"sdist",  label:"Portée",               min:2,    max:80,  step:1,   val:20,   rnd:[8,40]},
+    {id:"mist",   label:"Brume (pulvérisation)", min:0,   max:1,   step:.01, val:0,    rnd:[0,.15], dec:2},
+  ]},
+];
+const ITEMS = GROUPS.flatMap(g => g.items);
+
+// tex = papier ; les réglages absents reprennent leur valeur par défaut
+const PRESETS = {
+  "Encre à l'eau":      {tex:"g-coton", amount:1.1,spread:5,absorb:.7,round:1.5,soft:.08,rough:.8,rscale:3,fib:.45,flen:9,halo:.85,hreach:16,dens:.95,mot:.3,mscale:30,pool:.1,poolr:3,rel:.55,acc:.25},
+  "Feutre sur buvard":  {tex:"g-journal", amount:1.1,spread:7,absorb:.9,round:2,soft:.06,rough:1,rscale:3,fib:.75,flen:16,halo:.5,hreach:10,dens:.92,mot:.25,mscale:30,pool:.2,poolr:3,rel:.35,acc:.1},
+  "Encre de Chine":     {tex:"g-coton", amount:.95,spread:2.5,absorb:.45,round:.5,soft:.03,rough:1.5,rscale:4,fib:.2,flen:6,halo:.15,hreach:6,dens:1,mot:.12,mscale:40,pool:.5,poolr:2.5,splat:25,ssize:2.5,sdist:18,rel:.5,acc:.12},
+  "Aquarelle":          {tex:"g-aquarelle", amount:1.1,spread:9,absorb:.8,round:3,soft:.09,rough:2.5,rscale:8,fib:.3,flen:12,halo:1.1,hreach:26,dens:.55,mot:.6,mscale:35,pool:.85,poolr:6,rel:.8,acc:.3},
+  "Sérigraphie":        {tex:"g-lisse", amount:.95,spread:1,absorb:.15,round:.3,soft:.02,rough:.6,rscale:2,fib:0,halo:0,dens:.97,mot:.35,mscale:60,pool:0,drop:.2,dsize:2,rel:.3,acc:.45},
+  "Tampon encreur":     {tex:"g-kraft", amount:.85,spread:1.5,absorb:.5,round:1,soft:.03,rough:1.5,rscale:3,fib:0,halo:.08,hreach:5,dens:.85,mot:.7,mscale:25,pool:.3,poolr:3,drop:.4,dsize:4,rel:.6,acc:.75},
+  "Bombe de peinture":  {tex:"g-lisse", amount:1,spread:3,absorb:.3,round:1,soft:.1,rough:1,rscale:3,fib:0,halo:.7,hreach:12,dens:.95,mot:.25,mscale:50,pool:0,splat:700,ssize:.45,sdist:14,mist:.45,rel:.35,acc:.2},
+  "Marqueur à sec":     {tex:"g-aquarelle", amount:.8,spread:.6,absorb:.4,round:.5,soft:.03,rough:1,rscale:1.5,fib:.1,flen:5,halo:0,dens:.9,mot:.5,mscale:12,pool:.25,poolr:1.5,drop:.45,dsize:2.5,rel:.7,acc:.9},
+  "Net (aucun effet)":  {tex:"g-lisse", amount:1,spread:0,absorb:0,round:0,soft:.01,rough:0,fib:0,halo:0,dens:1,mot:0,pool:0,drop:0,splat:0,mist:0,rel:.2,acc:0},
+};
+
+/* ================= état / DOM ================= */
+const $ = id => document.getElementById(id);
+const S = { img:null, imgId:0, name:"", cmode:"ink", cache:new Map(), cacheSize:"", last:null, lastSrc:null };
+const els = {};
+
+function buildPanel(){
+  const dyn = $("dyn");
+  GROUPS.forEach((g, gi) => {
+    const sec = document.createElement("section"); sec.className = "grp";
+    sec.innerHTML = `<h2>${g.name}<button class="dice" data-g="${gi}" title="Randomiser ce groupe" aria-label="Randomiser ce groupe"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#fff" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1" fill="#fff"/><circle cx="15" cy="15" r="1" fill="#fff"/><circle cx="12" cy="12" r="1" fill="#fff"/></svg></button></h2>`;
+    g.items.forEach(it => {
+      const d = document.createElement("div"); d.className = "ctl";
+      d.innerHTML = `<label for="${it.id}">${it.label}</label><span class="val" id="${it.id}V"></span>
+        <input type="range" id="${it.id}" min="${it.min}" max="${it.max}" step="${it.step}" value="${it.val}">`;
+      sec.appendChild(d);
+    });
+    dyn.appendChild(sec);
+  });
+  dyn.addEventListener("click", e => {
+    const b = e.target.closest(".dice"); if (!b) return;
+    randomize(GROUPS[+b.dataset.g].items);
+  });
+  ITEMS.forEach(it => {
+    els[it.id] = $(it.id);
+    els[it.id].addEventListener("input", () => { showVal(it); schedule(); });
+    showVal(it);
+  });
+  Object.keys(PRESETS).forEach(n => {
+    const o = document.createElement("option"); o.value = n; o.textContent = n; $("preset").appendChild(o);
+  });
+}
+function showVal(it){
+  const v = +els[it.id].value;
+  $(it.id+"V").textContent = (it.dec ? v.toFixed(it.dec) : String(v)) + (it.unit || "");
+}
+function setVal(id, v){
+  const it = ITEMS.find(i => i.id === id); if (!it) return;
+  els[id].value = v; showVal(it);
+}
+
+/* ================= utilitaires ================= */
+const clamp = (v,a=0,b=1) => v < a ? a : v > b ? b : v;
+const ss = (a,b,x) => { const t = clamp((x-a)/(b-a)); return t*t*(3-2*t); };
+const hex2rgb = h => { h = h.replace("#",""); return [0,2,4].map(i => parseInt(h.slice(i,i+2),16)); };
+function mulberry32(a){ return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a>>>15, 1 | a); t = t + Math.imul(t ^ t>>>7, 61 | t) ^ t; return ((t ^ t>>>14) >>> 0) / 4294967296; }; }
+function toast(msg){ const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2400); }
+let DL = null;   // téléchargement via Claude quand la page tourne en artefact
+try { if (window.claude && window.claude.use) window.claude.use("downloads").then(d => { DL = d; }).catch(() => {}); } catch {}
+function download(blob, filename){
+  if (DL){
+    DL.save({ filename, data: blob }).catch(e => { if (!e || e.code !== "declined") toast("Téléchargement impossible ici"); });
+    return;
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function baseName(){ return (S.name || "bavure").replace(/\.[^.]+$/,"").replace(/[^\w\-]+/g,"_").slice(0,40) || "bavure"; }
+
+/* ================= bruit ================= */
+function hash(ix, iy, s){
+  let h = Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263) ^ Math.imul(s, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+function vnoise(x, y, s){
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x-ix, fy = y-iy;
+  const ux = fx*fx*(3-2*fx), uy = fy*fy*(3-2*fy);
+  const a = hash(ix,iy,s), b = hash(ix+1,iy,s), c = hash(ix,iy+1,s), d = hash(ix+1,iy+1,s);
+  return a + (b-a)*ux + (c-a)*uy + (a-b-c+d)*ux*uy;
+}
+// champ fBm normalisé (moyenne 0, écart-type 1). scale en unités « image 1000 px »
+function field(W, H, k, o){
+  const N = W*H, out = new Float32Array(N);
+  const ang = o.ang || 0, ca = Math.cos(ang), sa = Math.sin(ang), an = o.aniso || 1;
+  const inv = 1 / (o.scale * k), oct = o.oct || 3;
+  let sum = 0, sum2 = 0, i = 0;
+  for (let y = 0; y < H; y++){
+    for (let x = 0; x < W; x++, i++){
+      const u = (x*ca + y*sa) * inv / an, v = (-x*sa + y*ca) * inv;
+      let a = 1, f = 1, t = 0;
+      for (let q = 0; q < oct; q++){ t += a * vnoise(u*f + q*17.3, v*f + q*31.7, o.seed + q*101); a *= .5; f *= 2; }
+      out[i] = t; sum += t; sum2 += t*t;
+    }
+  }
+  const m = sum/N, sd = Math.sqrt(Math.max(1e-9, sum2/N - m*m));
+  for (let j = 0; j < N; j++) out[j] = (out[j]-m)/sd;
+  return out;
+}
+
+/* ================= flou gaussien (3 boîtes) ================= */
+function boxes(sigma){
+  const n = 3, wI = Math.sqrt(12*sigma*sigma/n + 1);
+  let wl = Math.floor(wI); if (wl % 2 === 0) wl--;
+  const wu = wl + 2, m = Math.round((12*sigma*sigma - n*wl*wl - 4*n*wl - 3*n) / (-4*wl - 4));
+  return [0,1,2].map(i => (i < m ? wl : wu));
+}
+function boxH(s, d, W, H, r){
+  const ia = 1/(r+r+1);
+  for (let y = 0; y < H; y++){
+    const o = y*W; let acc = 0;
+    for (let x = 0; x < Math.min(r, W); x++) acc += s[o+x];
+    for (let x = 0; x < W; x++){
+      const ad = x + r; if (ad < W) acc += s[o+ad];
+      const rm = x - r - 1; if (rm >= 0) acc -= s[o+rm];
+      d[o+x] = acc*ia;
+    }
+  }
+}
+function boxV(s, d, W, H, r){
+  const ia = 1/(r+r+1);
+  for (let x = 0; x < W; x++){
+    let acc = 0;
+    for (let y = 0; y < Math.min(r, H); y++) acc += s[y*W+x];
+    for (let y = 0; y < H; y++){
+      const ad = y + r; if (ad < H) acc += s[ad*W+x];
+      const rm = y - r - 1; if (rm >= 0) acc -= s[rm*W+x];
+      d[y*W+x] = acc*ia;
+    }
+  }
+}
+function gblur(src, W, H, sigma){
+  if (sigma < .35) return src;
+  const a = Float32Array.from(src), b = new Float32Array(src.length);
+  for (const w of boxes(sigma)){ const r = (w-1)>>1; if (r < 1) continue; boxH(a,b,W,H,r); boxV(b,a,W,H,r); }
+  return a;
+}
+
+/* ================= étape source ================= */
+function sourceStage(W, H, P){
+  const iw = S.img.naturalWidth || S.img.width, ih = S.img.naturalHeight || S.img.height;
+  const m = Math.round(Math.max(W,H) * P.margin/100);
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const cx = cv.getContext("2d", { willReadFrequently:true });
+  cx.imageSmoothingQuality = "high";
+  cx.drawImage(S.img, m, m, W-2*m, H-2*m);
+  const data = cx.getImageData(0,0,W,H).data, N = W*H;
+  let mode = P.mode;
+  if (mode === "auto"){
+    let transp = 0;
+    for (let i = 3; i < data.length; i += 16) if (data[i] < 250) { transp++; if (transp > 50) break; }
+    // la marge est transparente : on teste seulement l'intérieur
+    let inner = 0;
+    for (let y = m+1; y < H-m-1 && inner < 50; y += 3) for (let x = m+1; x < W-m-1; x += 7){ if (data[(y*W+x)*4+3] < 250){ inner++; if (inner >= 50) break; } }
+    mode = inner >= 50 ? "alpha" : "lum";
+  }
+  const mask = new Float32Array(N);
+  const col = P.cmode === "src" ? [new Float32Array(N), new Float32Array(N), new Float32Array(N)] : null;
+  const thr = P.thr;
+  for (let i = 0; i < N; i++){
+    const r = data[i*4]/255, g = data[i*4+1]/255, b = data[i*4+2]/255, a = data[i*4+3]/255;
+    let v;
+    if (mode === "alpha") v = a;
+    else {
+      const L = (0.2126*r + 0.7152*g + 0.0722*b) * a + (1-a); // sur blanc
+      const dark = mode === "lum" ? 1 - L : L;
+      v = a * clamp((dark - (1-thr)) / 0.12 + 0.5);
+    }
+    if (P.inv){                     // la forme devient réserve, le fond de l'image devient encre
+      const x = i % W, y = (i / W) | 0;
+      v = (x >= m && x < W-m && y >= m && y < H-m) ? 1 - v : 0;
+    }
+    mask[i] = v;
+    if (col){ col[0][i] = r*v; col[1][i] = g*v; col[2][i] = b*v; }
+  }
+  return { m:mask, col, cv, mode };
+}
+
+function warpStage(src, W, H, dx, dy, amt){
+  const N = W*H, arrs = [src.m].concat(src.col || []);
+  const outs = arrs.map(() => new Float32Array(N));
+  let i = 0;
+  for (let y = 0; y < H; y++){
+    for (let x = 0; x < W; x++, i++){
+      const sx = x + dx[i]*amt, sy = y + dy[i]*amt;
+      const x0 = Math.floor(sx), y0 = Math.floor(sy), fx = sx-x0, fy = sy-y0;
+      if (x0 < 0 || y0 < 0 || x0 >= W-1 || y0 >= H-1) continue;
+      const j = y0*W + x0;
+      for (let a = 0; a < arrs.length; a++){
+        const s = arrs[a];
+        const t = s[j] + (s[j+1]-s[j])*fx, u = s[j+W] + (s[j+W+1]-s[j+W])*fx;
+        outs[a][i] = t + (u-t)*fy;
+      }
+    }
+  }
+  return { m:outs[0], col: src.col ? outs.slice(1) : null, cv:src.cv, mode:src.mode };
+}
+
+/* ================= calcul principal ================= */
+function params(){
+  const P = {};
+  ITEMS.forEach(it => P[it.id] = +els[it.id].value);
+  P.seed = Math.max(1, Math.round(+$("seed").value) || 1);
+  P.mode = $("mode").value; P.thr = +$("thr").value; P.margin = +$("margin").value; P.inv = $("invert").checked;
+  P.cmode = S.cmode;
+  P.tex = $("texSel").value;
+  P.motSrc = $("motSel") ? $("motSel").value : "gen"; P.motInv = $("motInv") ? $("motInv").checked : false;
+  return P;
+}
+
+function compute(W, H, P, cache){
+  const k = Math.max(W,H)/1000, N = W*H, sd = P.seed;
+  const memo = (key, fn) => { if (cache.has(key)) return cache.get(key); const v = fn(); cache.set(key, v); return v; };
+  const sz = `${W}x${H}`;
+  const srcKey = `src|${S.imgId}|${sz}|${P.mode}|${P.thr}|${P.margin}|${P.cmode}|${P.inv}`;
+  const src0 = memo(srcKey, () => sourceStage(W,H,P));
+
+  // 0. arrondi : on adoucit les angles avant tout (flou puis re-seuil)
+  let src = src0, rKey = srcKey;
+  if (P.round > 0){
+    rKey = srcKey + `|r|${P.round}`;
+    src = memo(rKey, () => {
+      const b = gblur(src0.m, W, H, P.round*k*.6), m = new Float32Array(N);
+      for (let i = 0; i < N; i++) m[i] = ss(.3, .7, b[i]);
+      return { m, col:src0.col, cv:src0.cv, mode:src0.mode };
+    });
+  }
+  let m1 = src, wKey = rKey;
+  if (P.rough > 0){
+    const wx = memo(`wx|${sz}|${P.rscale}|${sd}`, () => field(W,H,k,{scale:P.rscale, oct:4, seed:sd*7+1}));
+    const wy = memo(`wy|${sz}|${P.rscale}|${sd}`, () => field(W,H,k,{scale:P.rscale, oct:4, seed:sd*7+2}));
+    wKey = rKey + `|w|${P.rough}|${P.rscale}|${sd}`;
+    m1 = memo(wKey, () => warpStage(src, W, H, wx, wy, P.rough*k*.5));
+  }
+  const blurM = s => memo(`${wKey}|b|${s.toFixed(2)}`, () => gblur(m1.m, W, H, s));
+
+  // le papier : relief h (0–1), fibres f, absorption pz (moyenne 0) — il pilote tout le reste
+  const paper = paperField(W, H, k, P, cache);
+  const pz = paper.z, pf = paper.f, ph = paper.h;
+
+  // 1. l'encre est une quantité qui s'étale : dense au cœur, plus mince vers le bord,
+  //    et le bord s'arrête là où le papier boit (pz > 0) ou résiste (pz < 0)
+  const am = P.amount;
+  const S1 = blurM(Math.max(P.spread*k, .4));
+  const soft = Math.max(.008, P.soft);
+  const c = new Float32Array(N), core = new Float32Array(N);
+  for (let i = 0; i < N; i++){
+    const t = clamp(.5 - (am-1)*.42 - P.absorb*.15*pz[i], .04, .96);
+    const dep = ss(.25, .75, m1.m[i]);                 // encre déposée à l'origine : elle reste
+    c[i] = Math.max(ss(t-soft, t+soft, S1[i]), dep);
+    core[i] = Math.max(ss(t, Math.min(1, t+.5), S1[i]), dep*.85);
+  }
+
+  // 2. capillarité : l'encre file le long des fibres du papier
+  if (P.fib > 0){
+    const b2 = blurM(P.flen*k);
+    for (let i = 0; i < N; i++){
+      const v = b2[i]*P.fib*3*am*(.1 + pf[i]*1.6);
+      const cap = ss(.3, .8, v)*.85;
+      if (cap > c[i]) c[i] = cap;
+    }
+  }
+
+  // 3. éclaboussures (avant l'encrage, elles en héritent)
+  if (P.splat > 0){
+    const sf = blurM(P.sdist*k*.6);
+    const rng = mulberry32(sd*13+9);
+    let placed = 0, tries = 0;
+    const disc = (cx, cy, r) => {
+      const x0 = Math.max(0, Math.floor(cx-r-2)), x1 = Math.min(W-1, Math.ceil(cx+r+2));
+      const y0 = Math.max(0, Math.floor(cy-r-2)), y1 = Math.min(H-1, Math.ceil(cy+r+2));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++){
+        const dd = Math.hypot(x-cx, y-cy), v = ss(r+.8, r-.8, dd), j = y*W+x;
+        if (v > c[j]) c[j] = v;
+      }
+    };
+    while (placed < P.splat && tries < P.splat*60){
+      tries++;
+      const x = Math.floor(rng()*W), y = Math.floor(rng()*H), i = y*W+x;
+      const s = sf[i];
+      if (s < .004 || s > .3 || c[i] > .05) continue;
+      if (rng() > s/.3 + .15) continue;
+      const r = Math.max(.6, P.ssize*k*(.25 + Math.pow(rng(), 2.5)*1.6));
+      disc(x, y, r);
+      if (rng() < .35){
+        const n = 1 + Math.floor(rng()*3);
+        for (let q = 0; q < n; q++){
+          const a = rng()*Math.PI*2, d = r*(1.5 + rng()*3);
+          disc(x + Math.cos(a)*d, y + Math.sin(a)*d, Math.max(.5, r*(.2 + rng()*.35)));
+        }
+      }
+      placed++;
+    }
+  }
+
+  // 3 bis. brume de bombe : fines gouttes autour des formes, plus denses près du bord
+  if (P.mist > 0){
+    const bm = blurM(P.sdist*k*.5);
+    const ds = Math.max(1, Math.round(k*.9)), sdm = sd*31+17;
+    for (let y = 0; y < H; y++){
+      const gy = Math.floor(y/ds);
+      for (let x = 0; x < W; x++){
+        const i = y*W+x, v = bm[i];
+        if (v < .002 || c[i] > .98) continue;
+        const fog = v*P.mist*.22;
+        const dot = hash(Math.floor(x/ds), gy, sdm) < Math.pow(Math.max(0, v), .8)*P.mist*1.25 ? .92 : 0;
+        const m = Math.max(fog, dot);
+        if (m > c[i]) c[i] = m;
+      }
+    }
+  }
+
+  // 4. charge d'encre : dégradé cœur → bord, marbrure, bord chargé
+  let mo = null;
+  if (P.mot > 0){
+    const mimg = P.motSrc !== "gen" ? (TEX.imgs[P.motSrc] || loadTexImg(P.motSrc)) : null;
+    if (mimg && mimg.complete && mimg.naturalWidth){
+      mo = memo(`mo|img|${P.motSrc}|${sz}|${P.mscale}|${P.motInv}`, () => {
+        const z = imgLum(mimg, W, H, Math.max(W,H)*P.mscale/100);
+        if (!P.motInv) for (let i = 0; i < z.length; i++) z[i] = -z[i];
+        return z;
+      });
+    } else mo = memo(`mo|${sz}|${P.mscale}|${sd}`, () => field(W,H,k,{scale:P.mscale, oct:3, seed:sd*7+6}));
+  }
+  const bs = P.pool > 0 ? gblur(c, W, H, P.poolr*k) : null;
+  const d = new Float32Array(N), amF = Math.min(1, am*1.04);
+  for (let i = 0; i < N; i++){
+    let den = P.dens * amF * (.72 + .28*core[i]);
+    if (mo) den *= 1 - P.mot*.5*ss(-1.5, 1.5, mo[i]);
+    if (bs) den += clamp((c[i]-bs[i])*2.2) * P.pool * .9;
+    d[i] = c[i] * clamp(den);
+  }
+
+  // 5. halo : l'eau migre plus loin que le pigment et laisse un voile clair qui suit les fibres
+  if (P.halo > 0){
+    const bn = blurM(P.hreach*k*.35), bh = blurM(P.hreach*k);
+    for (let i = 0; i < N; i++){
+      const v = Math.max(0, bh[i]), vn = Math.max(0, bn[i]); if (v < .003 && vn < .003) continue;
+      const hd = clamp(P.halo*(.5*Math.pow(vn, 1.1) + .28*Math.pow(v, .8))*am*(.75 + .25*clamp(pz[i]*.5 + .5) + .45*pf[i]));
+      d[i] = 1 - (1 - d[i])*(1 - hd);
+    }
+  }
+
+  // 6. accroche sur le relief : les sommets du papier boivent moins (surtout au bord, peu au cœur)
+  if (P.acc > 0){
+    for (let i = 0; i < N; i++) d[i] *= 1 - P.acc*.85*ss(.52, .9, ph[i])*(1 - .55*core[i]);
+  }
+  if (P.drop > 0){
+    const h = memo(`h|${sz}|${P.dsize}|${sd}`, () => field(W,H,k,{scale:P.dsize, oct:2, seed:sd*7+8}));
+    const T = 3.2 - P.drop*2.6;
+    for (let i = 0; i < N; i++) d[i] *= 1 - ss(T, T+.3, h[i]);
+  }
+
+  // 7. couleurs d'origine diffusées
+  let col = null;
+  if (m1.col){
+    const s1 = Math.max(P.spread*k, 1.5), s2 = 40*k;
+    const ck = `${wKey}|col|${s1.toFixed(2)}`;
+    col = memo(ck, () => {
+      const mb1 = blurM(s1), mb2 = blurM(s2);
+      const ch1 = m1.col.map(a => gblur(a,W,H,s1)), ch2 = m1.col.map(a => gblur(a,W,H,s2));
+      const out = [new Uint8ClampedArray(N), new Uint8ClampedArray(N), new Uint8ClampedArray(N)];
+      for (let i = 0; i < N; i++){
+        const use1 = mb1[i] > .03, mb = use1 ? mb1[i] : Math.max(mb2[i], 1e-6), ch = use1 ? ch1 : ch2;
+        for (let q = 0; q < 3; q++) out[q][i] = 255*ch[q][i]/mb;
+      }
+      return out;
+    });
+  }
+  return { d, col, W, H, k, src:m1.cv, paper, relief:P.rel };
+}
+
+/* ================= papier procédural ================= */
+const PAPERS = {
+  "g-coton":     { label:"coton (fibres fines)",       n:2.4, len:[2,8],   w:[.15,.4], a:.14, cl:.7, to:.7,  bu:0 },
+  "g-aquarelle": { label:"aquarelle (grain torchon)",  n:1.4, len:[2,7],   w:[.18,.45],a:.12, cl:.5, to:.5,  bu:1 },
+  "g-journal":   { label:"journal (absorbant)",        n:3.2, len:[1.2,4], w:[.12,.3], a:.16, cl:1,  to:.45, bu:0 },
+  "g-kraft":     { label:"kraft (fibres longues)",     n:1.6, len:[8,28],  w:[.25,.7], a:.18, cl:.7, to:.4,  bu:0 },
+  "g-lisse":     { label:"lisse (couché)",             n:.3,  len:[2,6],   w:[.12,.3], a:.08, cl:.3, to:.25, bu:0 },
+};
+const zNorm = a => {
+  let s = 0, s2 = 0; const N = a.length;
+  for (let i = 0; i < N; i++){ s += a[i]; s2 += a[i]*a[i]; }
+  const m = s/N, sd = Math.max(1e-6, Math.sqrt(Math.max(0, s2/N - m*m)));
+  for (let i = 0; i < N; i++) a[i] = (a[i]-m)/sd;
+  return a;
+};
+function paperField(W, H, k, P, cache){
+  let id = P.tex, custom = !id.startsWith("g-");
+  const img = custom ? (TEX.imgs[id] || loadTexImg(id)) : null;
+  const ready = !custom || (img && img.complete && img.naturalWidth);
+  if (!ready){ id = "g-coton"; custom = false; }
+  const key = `paper|${id}|${W}x${H}|${P.pscale}`;
+  if (ready && cache.has(key)) return cache.get(key);
+  if (!ready && cache.has(key)) return cache.get(key);
+  const N = W*H, sc = P.pscale, h = new Float32Array(N), z = new Float32Array(N), f = new Float32Array(N);
+  if (custom){
+    // photo de papier : sa luminance devient le relief, ses détails fins deviennent les fibres
+    const L = imgLum(img, W, H, Math.max(W,H)*sc);
+    const lo = gblur(L, W, H, 2.2*k);
+    for (let i = 0; i < N; i++){ const hp = L[i] - lo[i]; f[i] = ss(.2, 1.8, hp)*.6; h[i] = 1/(1 + Math.exp(-L[i]*1.1)); z[i] = hp*.6 + L[i]*.4; }
+    zNorm(z);
+  } else {
+    const T = PAPERS[id], rng = mulberry32(4242 + id.length*97);
+    // fibres : courtes courbes claires dessinées sur la toile (nombre indépendant de la résolution)
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const cx = cv.getContext("2d", { willReadFrequently:true });
+    cx.fillStyle = "#000"; cx.fillRect(0, 0, W, H); cx.lineCap = "round";
+    const n = Math.round(T.n * (1000*1000*(W/Math.max(W,H))*(H/Math.max(W,H))) / 320 / (sc*sc));
+    for (let q = 0; q < n; q++){
+      const x = rng()*W, y = rng()*H, a = rng()*Math.PI*2;
+      const len = (T.len[0] + rng()*(T.len[1]-T.len[0]))*k*sc, bend = (rng()-.5)*len*.6;
+      const ex = x + Math.cos(a)*len, ey = y + Math.sin(a)*len;
+      const mx = (x+ex)/2 - Math.sin(a)*bend, my = (y+ey)/2 + Math.cos(a)*bend;
+      cx.lineWidth = Math.max(.5, (T.w[0] + rng()*(T.w[1]-T.w[0]))*k*sc);
+      cx.strokeStyle = `rgba(255,255,255,${T.a*(.4 + rng()*.9)})`;
+      cx.beginPath(); cx.moveTo(x, y); cx.quadraticCurveTo(mx, my, ex, ey); cx.stroke();
+    }
+    const px = cx.getImageData(0, 0, W, H).data;
+    const fn = 1/(T.a*1.2*255);
+    for (let i = 0; i < N; i++) f[i] = Math.min(1, px[i*4]*fn);
+    const fb = gblur(f, W, H, .45*k);
+    const cl = field(W,H,k,{scale:16*sc, oct:3, seed:777}), to = field(W,H,k,{scale:.8*sc, oct:2, seed:778});
+    const bu = T.bu ? field(W,H,k,{scale:4.5*sc, oct:2, seed:779}) : null;
+    for (let i = 0; i < N; i++){
+      let v = cl[i]*.4*T.cl + to[i]*.3*T.to + fb[i]*1.6;
+      if (bu) v += (bu[i] > 0 ? bu[i] : bu[i]*.25)*.9;
+      h[i] = v;
+      z[i] = fb[i]*2 - cl[i]*.35*T.cl + to[i]*.25;
+    }
+    zNorm(h); for (let i = 0; i < N; i++) h[i] = 1/(1 + Math.exp(-h[i]*.9));
+    zNorm(z);
+  }
+  const res = { h, z, f };
+  if (ready) cache.set(key, res);
+  return res;
+}
+
+/* ================= rendu en pixels : encre en produit sur un papier éclairé en lumière rasante ================= */
+function paint(res, ctx, transparent){
+  const { d, col, W, H, k, paper } = res, N = W*H, h = paper.h;
+  const img = ctx.createImageData(W, H), px = img.data;
+  const ink = hex2rgb($("ink").value), pap = hex2rgb($("paper").value);
+  const rel = res.relief, g1 = rel*k*.75, g2 = rel*.06;
+  for (let y = 0; y < H; y++){
+    const y0 = y > 0 ? y-1 : y, y1 = y < H-1 ? y+1 : y;
+    for (let x = 0; x < W; x++){
+      const i = y*W+x, o = i*4;
+      const x0 = x > 0 ? x-1 : x, x1 = x < W-1 ? x+1 : x;
+      const sh = 1 + (h[y0*W+x0] - h[y1*W+x1])*g1 + (h[i]-.5)*g2;
+      const r = col ? col[0][i] : ink[0], g = col ? col[1][i] : ink[1], b = col ? col[2][i] : ink[2];
+      const a = d[i];
+      if (transparent){
+        const s2 = Math.min(1.08, sh);
+        px[o] = r*s2; px[o+1] = g*s2; px[o+2] = b*s2; px[o+3] = a*255;
+      } else {
+        px[o]   = pap[0]*sh*(1 - a*(1 - r/255));
+        px[o+1] = pap[1]*sh*(1 - a*(1 - g/255));
+        px[o+2] = pap[2]*sh*(1 - a*(1 - b/255));
+        px[o+3] = 255;
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+/* image de la bibliothèque répétée en motif (tw = largeur d'un carreau) → luminance normalisée (moyenne 0, écart-type 1) */
+function imgLum(img, W, H, tw){
+  const N = W*H, t = new Float32Array(N);
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const cx = c.getContext("2d", { willReadFrequently:true });
+  const s2 = tw / Math.max(img.naturalWidth, img.naturalHeight);
+  const pat = cx.createPattern(img, "repeat"); pat.setTransform(new DOMMatrix([s2, 0, 0, s2, 0, 0]));
+  cx.fillStyle = pat; cx.fillRect(0, 0, W, H);
+  const px = cx.getImageData(0, 0, W, H).data;
+  for (let i = 0; i < N; i++) t[i] = (px[i*4]*.2126 + px[i*4+1]*.7152 + px[i*4+2]*.0722)/255;
+  return zNorm(t);
+}
+
+function sizeFor(L){
+  const iw = S.img.naturalWidth || S.img.width, ih = S.img.naturalHeight || S.img.height;
+  const m = Math.round(L * (+$("margin").value)/100);
+  const inner = L - 2*m;
+  return iw >= ih ? [L, Math.max(8, Math.round(inner*ih/iw) + 2*m)] : [Math.max(8, Math.round(inner*iw/ih) + 2*m), L];
+}
+
+let raf = 0;
+function schedule(){ cancelAnimationFrame(raf); raf = requestAnimationFrame(update); }
+function update(){
+  $("thrRow").hidden = $("mode").value === "alpha";
+  $("inkSw").style.opacity = S.cmode === "src" ? .35 : 1;
+  if (!S.img) return;
+  const [W, H] = sizeFor(+$("prev").value);
+  const sk = `${W}x${H}`;
+  if (S.cacheSize !== sk || S.cache.size > 70){ S.cache.clear(); S.cacheSize = sk; }
+  if (S.cacheImg !== S.imgId){ for (const k of [...S.cache.keys()]) if (k.startsWith("src|")) S.cache.delete(k); S.cacheImg = S.imgId; }
+  const t0 = performance.now();
+  const res = compute(W, H, params(), S.cache);
+  const out = $("out"); out.width = W; out.height = H;
+  const tr = $("transp").checked;
+  out.classList.toggle("tr", tr);
+  paint(res, out.getContext("2d"), tr);
+  S.last = res;
+  $("stSize").textContent = `${W} × ${H} px`;
+  $("stTime").textContent = `${Math.round(performance.now()-t0)} ms`;
+}
+
+/* ================= aléatoire ================= */
+function randomize(items){
+  const r = Math.random;
+  items.forEach(it => {
+    const [a, b] = it.rnd;
+    let v = a + r()*(b-a);
+    if (it.id === "splat" && r() < .55) v = 0;       // pas d'éclaboussures une fois sur deux
+    if (it.id === "fib" && r() < .35) v = 0;
+    v = Math.round(v/it.step)*it.step;
+    setVal(it.id, +v.toFixed(4));
+  });
+  $("preset").value = ""; $("btnDelPreset").hidden = true;
+  schedule();
+}
+$("btnRandAll").onclick = () => { $("seed").value = 1 + Math.floor(Math.random()*99999); randomize(ITEMS); };
+$("btnSeed").onclick = () => { $("seed").value = 1 + Math.floor(Math.random()*99999); schedule(); };
+$("preset").onchange = e => {
+  const v = e.target.value;
+  $("btnDelPreset").hidden = !v.startsWith("u:");
+  if (v.startsWith("u:")){ const u = STORE.presets.find(x => x.name === v.slice(2)); if (u) applyLook(u.look); return; }
+  const p = PRESETS[v]; if (!p) return;
+  ITEMS.forEach(it => setVal(it.id, p[it.id] !== undefined ? p[it.id] : it.val));
+  if (p.tex){ $("texSel").value = p.tex; syncTexUI(); }
+  schedule();
+};
+
+buildPanel();
+{
+  const after = $("mscale").closest(".ctl");
+  const box = document.createElement("div");
+  box.innerHTML = `<div class="ctl wide"><label for="motSel">Motif de marbrure</label><select id="motSel"><option value="gen">généré (aléatoire)</option></select></div>
+    <div class="ctl inline"><input type="checkbox" id="motInv"><label for="motInv">Inverser le motif</label></div>
+    <div class="btnrow"><button class="btn ghost" id="btnMotAdd">importer un motif</button></div>
+    <p class="hint">Avec un motif importé, les zones sombres de l'image portent plus d'encre. L'échelle de marbrure règle la taille d'un carreau (100 = toute l'image).</p>`;
+  after.after(...box.children);
+  $("motSel").addEventListener("input", () => { if ($("motSel").value !== "gen") TEX.imgs[$("motSel").value] || loadTexImg($("motSel").value); schedule(); });
+  $("motInv").addEventListener("input", schedule);
+  $("btnMotAdd").onclick = () => { importFor = "mot"; $("texFile").click(); };
+  // papier : choix en tête du groupe Papier
+  const first = $("rel").closest(".ctl");
+  const pb = document.createElement("div");
+  pb.innerHTML = `<div class="ctl wide"><label for="texSel">Papier</label><select id="texSel"></select></div>
+    <div class="btnrow">
+      <button class="btn ghost" id="btnTexAdd">importer une photo de papier</button>
+      <button class="btn ghost" id="btnTexDel" hidden>supprimer</button>
+      <input type="file" id="texFile" accept="image/*" hidden>
+    </div>`;
+  first.before(...pb.children);
+  const ph = document.createElement("p"); ph.className = "hint";
+  ph.textContent = "Le papier pilote tout : l'encre file le long de ses fibres, s'arrête sur son relief et laisse voir sa texture. Une photo de papier en lumière rasante donne le rendu le plus vrai ; elle sert aussi de motif de marbrure.";
+  $("pscale").closest(".ctl").after(ph);
+}
+
+/* ================= mes rendus, mes encres, mes textures (stockés dans ce navigateur) ================= */
+const KEY = "lbp-bavure2-v1", TEXKEY = "lbp-bavure2-tex-";
+const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } };
+const lsDel = k => { try { localStorage.removeItem(k); } catch {} };
+let STORE = { presets:[], inks:["#0f0f0f", "#2a3dff"], textures:[] };
+try { const j = JSON.parse(lsGet(KEY)); if (j && Array.isArray(j.presets)) STORE = Object.assign(STORE, j); } catch {}
+const TEX = { imgs:{} };
+function persist(){ if (!lsSet(KEY, JSON.stringify(STORE))) toast("Stockage du navigateur plein"); }
+
+// un « rendu » = tous les réglages d'effet + couleurs + texture + graine (pas la source)
+function currentLook(){
+  const L = { v:{} };
+  ITEMS.forEach(it => L.v[it.id] = +els[it.id].value);
+  L.seed = +$("seed").value; L.cmode = S.cmode;
+  L.ink = $("ink").value; L.paper = $("paper").value; L.transp = $("transp").checked;
+  L.motSrc = $("motSel").value; L.motInv = $("motInv").checked;
+  L.tex = $("texSel").value;
+  return L;
+}
+function applyLook(L){
+  ITEMS.forEach(it => setVal(it.id, L.v[it.id] !== undefined ? L.v[it.id] : it.val));
+  if (L.seed) $("seed").value = L.seed;
+  const cb = $("cmodeSeg").querySelector(`[data-v="${L.cmode || "ink"}"]`); if (cb) cb.click();
+  if (L.ink) $("ink").value = L.ink;
+  if (L.paper) $("paper").value = L.paper;
+  $("transp").checked = !!L.transp;
+  $("motSel").value = L.motSrc && [...$("motSel").options].some(o => o.value === L.motSrc) ? L.motSrc : "gen";
+  $("motInv").checked = !!L.motInv;
+  if (L.tex && [...$("texSel").options].some(o => o.value === L.tex)) $("texSel").value = L.tex;
+  else if (L.tex) toast("Papier de ce rendu introuvable dans ce navigateur");
+  syncTexUI(); renderInks(); schedule();
+}
+function renderPresets(){
+  const sel = $("preset"), cur = sel.value;
+  sel.innerHTML = '<option value="">Choisir un rendu…</option>';
+  const mk = (label, list, pre) => {
+    if (!list.length) return;
+    const g = document.createElement("optgroup"); g.label = label;
+    list.forEach(n => { const o = document.createElement("option"); o.value = pre + n; o.textContent = n; g.appendChild(o); });
+    sel.appendChild(g);
+  };
+  mk("mes rendus", STORE.presets.map(p => p.name), "u:");
+  mk("rendus intégrés", Object.keys(PRESETS), "");
+  if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+  $("btnDelPreset").hidden = !sel.value.startsWith("u:");
+}
+$("btnSavePreset").onclick = () => {
+  const name = $("presetName").value.trim().replace(/\s+/g, " ").slice(0, 40);
+  if (!name){ $("presetName").focus(); toast("Donnez un nom au rendu"); return; }
+  const i = STORE.presets.findIndex(p => p.name === name);
+  const entry = { name, look:currentLook() };
+  if (i >= 0) STORE.presets[i] = entry; else STORE.presets.unshift(entry);
+  persist(); renderPresets(); $("preset").value = "u:" + name; $("btnDelPreset").hidden = false;
+  $("presetName").value = "";
+  toast(i >= 0 ? `« ${name} » mis à jour` : `« ${name} » enregistré`);
+};
+$("presetName").addEventListener("keydown", e => { if (e.key === "Enter") $("btnSavePreset").click(); });
+$("btnDelPreset").onclick = () => {
+  const v = $("preset").value; if (!v.startsWith("u:")) return;
+  const b = $("btnDelPreset");
+  if (b.dataset.confirm !== "1"){ b.dataset.confirm = "1"; b.textContent = "confirmer la suppression"; setTimeout(() => { b.dataset.confirm = ""; b.textContent = "supprimer ce rendu"; }, 3000); return; }
+  b.dataset.confirm = ""; b.textContent = "supprimer ce rendu";
+  STORE.presets = STORE.presets.filter(p => p.name !== v.slice(2));
+  persist(); $("preset").value = ""; renderPresets(); toast("Rendu supprimé");
+};
+
+// palette d'encres
+function renderInks(){
+  const pal = $("inkPal"), cur = $("ink").value.toLowerCase();
+  pal.innerHTML = STORE.inks.map((c, i) =>
+    `<button class="chip" style="--c:${c}" data-i="${i}" aria-pressed="${c.toLowerCase() === cur}" aria-label="Encre ${c}" title="${c}"><span class="x" data-del="${i}" aria-label="Retirer">×</span></button>`
+  ).join("") + `<button class="chip add" id="inkAdd" aria-label="Garder l'encre actuelle" title="Garder l'encre actuelle">+</button>`;
+}
+$("inkPal").addEventListener("click", e => {
+  const del = e.target.closest("[data-del]");
+  if (del){ e.stopPropagation(); STORE.inks.splice(+del.dataset.del, 1); persist(); renderInks(); return; }
+  if (e.target.closest("#inkAdd")){
+    const c = $("ink").value.toLowerCase();
+    if (STORE.inks.some(x => x.toLowerCase() === c)){ toast("Cette encre est déjà dans la palette"); return; }
+    STORE.inks.push(c); persist(); renderInks(); return;
+  }
+  const chip = e.target.closest(".chip[data-i]");
+  if (chip){
+    $("ink").value = STORE.inks[+chip.dataset.i];
+    if (S.cmode !== "ink") $("cmodeSeg").querySelector('[data-v="ink"]').click();
+    renderInks(); schedule();
+  }
+});
+$("ink").addEventListener("input", renderInks);
+
+// textures perso (réduites à 1024 px, jpeg)
+function loadTexImg(id){
+  const data = lsGet(TEXKEY + id); if (!data) return null;
+  const img = new Image(); img.onload = () => { if ($("texSel").value === id || $("motSel").value === id){ purgeTex(); schedule(); } }; img.src = data;
+  TEX.imgs[id] = img; return img;
+}
+function purgeTex(){ if (S.cache) for (const k of [...S.cache.keys()]) if (k.startsWith("paper|") || k.startsWith("mo|img|")) S.cache.delete(k); }
+function renderTexSel(){
+  const sel = $("texSel"), cur = sel.value;
+  const gen = Object.keys(PAPERS);
+  sel.innerHTML = gen.map(g => `<option value="${g}">${PAPERS[g].label}</option>`).join("") +
+    STORE.textures.map(t => `<option value="${t.id}"></option>`).join("");
+  STORE.textures.forEach((t, i) => { sel.options[i+gen.length].textContent = t.name + " (photo)"; });
+  sel.value = [...sel.options].some(o => o.value === cur) ? cur : "g-coton";
+  const ms = $("motSel"), mcur = ms.value;
+  ms.innerHTML = '<option value="gen">généré (aléatoire)</option>' + STORE.textures.map(t => `<option value="${t.id}"></option>`).join("");
+  STORE.textures.forEach((t, i) => { ms.options[i+1].textContent = t.name; });
+  ms.value = [...ms.options].some(o => o.value === mcur) ? mcur : "gen";
+  syncTexUI();
+}
+function syncTexUI(){
+  const custom = !$("texSel").value.startsWith("g-");
+  $("btnTexDel").hidden = !custom;
+  if (custom && !TEX.imgs[$("texSel").value]) loadTexImg($("texSel").value);
+}
+$("texSel").addEventListener("input", () => { syncTexUI(); purgeTex(); });
+let importFor = "tex";
+$("btnTexAdd").onclick = () => { importFor = "tex"; $("texFile").click(); };
+$("texFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = URL.createObjectURL(f); });
+    const sc = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth*sc); c.height = Math.round(img.naturalHeight*sc);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const data = c.toDataURL("image/jpeg", .85), id = "t" + Date.now().toString(36);
+    if (!lsSet(TEXKEY + id, data)){ toast("Stockage plein : supprimez une texture"); return; }
+    const name = f.name.replace(/\.[^.]+$/, "").slice(0, 30) || "texture";
+    STORE.textures.push({ id, name }); persist();
+    renderTexSel();
+    if (importFor === "mot"){ $("motSel").value = id; if (+els.mot.value < .3) setVal("mot", .5); }
+    else $("texSel").value = id;
+    syncTexUI(); purgeTex(); schedule();
+    toast(`« ${name} » ajoutée à vos images (papier et motif)`);
+  } catch { toast("Image de texture illisible"); }
+};
+$("btnTexDel").onclick = () => {
+  const id = $("texSel").value, b = $("btnTexDel");
+  if (b.dataset.confirm !== "1"){ b.dataset.confirm = "1"; b.textContent = "confirmer"; setTimeout(() => { b.dataset.confirm = ""; b.textContent = "supprimer"; }, 3000); return; }
+  b.dataset.confirm = ""; b.textContent = "supprimer";
+  STORE.textures = STORE.textures.filter(t => t.id !== id); lsDel(TEXKEY + id); delete TEX.imgs[id];
+  if ($("motSel").value === id) $("motSel").value = "gen";
+  persist(); $("texSel").value = "g-coton"; renderTexSel(); purgeTex(); schedule(); toast("Image supprimée");
+};
+
+// sauvegarde / restauration (pour passer d'un appareil à l'autre)
+$("btnBackup").onclick = () => {
+  const out = { app:"bavure2", version:1, presets:STORE.presets, inks:STORE.inks,
+    textures:STORE.textures.map(t => ({ id:t.id, name:t.name, data:lsGet(TEXKEY + t.id) })).filter(t => t.data) };
+  download(new Blob([JSON.stringify(out)], { type:"application/json" }), "bavure2-mes-reglages.json");
+};
+$("btnRestore").onclick = () => $("restoreFile").click();
+$("restoreFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (j.app !== "bavure2" && j.app !== "bavure") throw 0;
+    let np = 0, nt = 0;
+    (j.app === "bavure2" ? (j.presets || []) : []).forEach(p => { if (p && p.name && p.look && !STORE.presets.some(x => x.name === p.name)){ STORE.presets.push({ name:String(p.name).slice(0,40), look:p.look }); np++; } });
+    (j.inks || []).forEach(c => { if (/^#[0-9a-f]{6}$/i.test(c) && !STORE.inks.some(x => x.toLowerCase() === c.toLowerCase())) STORE.inks.push(c.toLowerCase()); });
+    (j.textures || []).forEach(t => {
+      if (!t || !/^t[0-9a-z]+$/.test(t.id) || typeof t.data !== "string" || !t.data.startsWith("data:image/")) return;
+      if (STORE.textures.some(x => x.id === t.id)) return;
+      if (lsSet(TEXKEY + t.id, t.data)){ STORE.textures.push({ id:t.id, name:String(t.name || "texture").slice(0,30) }); nt++; }
+    });
+    persist(); renderPresets(); renderInks(); renderTexSel();
+    toast(`Restauré : ${np} rendu${np > 1 ? "s" : ""}, ${nt} texture${nt > 1 ? "s" : ""}`);
+  } catch { toast("Ce fichier n'est pas une sauvegarde Bavure"); }
+};
+
+/* ================= chargement ================= */
+function setImage(img, name, thumbSrc, keepGif){
+  S.img = img; S.imgId++; S.name = name || "image";
+  if (!keepGif) setGifMode(null);
+  $("thumb").src = thumbSrc || img.src; $("thumb").hidden = false; $("thumbEmpty").hidden = true;
+  $("srcMeta").textContent = `${S.name} · ${img.naturalWidth || img.width}×${img.naturalHeight || img.height} px` + (S.gif ? ` · ${S.gif.count} images` : "");
+  $("empty").hidden = true; $("frame").hidden = false;
+  if (!keepGif || !S.gif) zoomReset();
+  schedule();
+}
+
+/* ================= zoom de l'aperçu =================
+   molette / pincement : zoom vers le pointeur · glisser : déplacer · double-clic : ajusté ↔ 100 %
+   bouton loupe : ajusté → 100 % → 200 % · clavier : + − 0 */
+const Z = { z:1, tx:0, ty:0, tipShown:false };
+const stageEl = $("view"), frameEl = $("frame");
+const fitTo100 = () => { const o = $("out"); return o.clientWidth ? o.width / o.clientWidth : 1; };
+function zoomApply(){
+  frameEl.style.transform = Z.z === 1 && !Z.tx && !Z.ty ? "" : `translate(${Z.tx}px, ${Z.ty}px) scale(${Z.z})`;
+  stageEl.classList.toggle("zoomed", Z.z > 1.001);
+  const r = Z.z / fitTo100();
+  $("out").classList.toggle("px", r > 1.5);
+  $("btnZoom").dataset.label = Z.z <= 1.001 ? "Zoom : ajusté" : `Zoom : ${Math.round(r*100)} %`;
+  if (r > 1.2 && +$("prev").value < 1300 && !Z.tipShown){ Z.tipShown = true; toast("Pour plus de détail : qualité de l'aperçu « fine »"); }
+}
+function zoomReset(){ Z.z = 1; Z.tx = Z.ty = 0; zoomApply(); }
+function zoomAt(nz, sx, sy){
+  nz = Math.min(Math.max(nz, 1), 12 * fitTo100());
+  if (nz <= 1.001){ zoomReset(); return; }
+  const rc = frameEl.getBoundingClientRect();
+  if (sx === undefined){ sx = rc.left + rc.width/2; sy = rc.top + rc.height/2; }
+  const cx = rc.left + rc.width/2, cy = rc.top + rc.height/2, f = 1 - nz / Z.z;
+  Z.tx += (sx - cx) * f; Z.ty += (sy - cy) * f; Z.z = nz;
+  zoomApply();
+}
+$("btnZoom").onclick = () => {
+  if (!S.img) return;
+  const one = fitTo100(), steps = [1, one, one*2].filter((v, i, a) => i === 0 || v > a[i-1] * 1.05);
+  const i = steps.findIndex(v => Math.abs(v - Z.z) < .02);
+  const nz = steps[(i + 1) % steps.length];
+  if (nz === 1) zoomReset(); else zoomAt(nz);
+};
+stageEl.addEventListener("wheel", e => {
+  if (!S.img || $("frame").hidden) return;
+  e.preventDefault();
+  const k = Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0025));
+  zoomAt(Z.z * k, e.clientX, e.clientY);
+}, { passive:false });
+stageEl.addEventListener("dblclick", e => {
+  if (!S.img) return;
+  if (Z.z > 1.001) zoomReset(); else zoomAt(Math.max(2, fitTo100()), e.clientX, e.clientY);
+});
+const ptrs = new Map(); let drag = null;
+stageEl.addEventListener("pointerdown", e => {
+  if (!S.img || e.target.closest("button, .empty")) return;
+  ptrs.set(e.pointerId, { x:e.clientX, y:e.clientY });
+  if (ptrs.size === 2){ const [a, b] = [...ptrs.values()]; drag = { pinch:Math.hypot(a.x-b.x, a.y-b.y), z:Z.z }; }
+  else if (Z.z > 1.001){ drag = { x:e.clientX, y:e.clientY, tx:Z.tx, ty:Z.ty }; stageEl.classList.add("grabbing"); }
+  if (drag){ frameEl.classList.add("dragging"); stageEl.setPointerCapture(e.pointerId); }
+});
+stageEl.addEventListener("pointermove", e => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, { x:e.clientX, y:e.clientY });
+  if (!drag) return;
+  if (drag.pinch && ptrs.size === 2){
+    const [a, b] = [...ptrs.values()];
+    zoomAt(drag.z * Math.hypot(a.x-b.x, a.y-b.y) / drag.pinch, (a.x+b.x)/2, (a.y+b.y)/2);
+  } else if (!drag.pinch){
+    Z.tx = drag.tx + e.clientX - drag.x; Z.ty = drag.ty + e.clientY - drag.y; zoomApply();
+  }
+});
+const endPtr = e => {
+  ptrs.delete(e.pointerId);
+  if (ptrs.size === 0){ drag = null; frameEl.classList.remove("dragging"); stageEl.classList.remove("grabbing"); }
+};
+["pointerup","pointercancel"].forEach(ev => stageEl.addEventListener(ev, endPtr));
+window.addEventListener("keydown", e => {
+  if (!S.img || e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = e.target; if (t && (t.tagName === "INPUT" && /^(text|number)$/.test(t.type) || t.tagName === "TEXTAREA")) return;
+  if (e.key === "+" || e.key === "=") zoomAt(Z.z * 1.5);
+  else if (e.key === "-") zoomAt(Z.z / 1.5);
+  else if (e.key === "0") zoomReset();
+});
+async function loadFile(f){
+  if (!f) return;
+  if (f.type === "image/gif" || /\.gif$/i.test(f.name)){
+    try {
+      busy(true, "Lecture du gif…");
+      const G = await LBP_GIF.decode(await f.arrayBuffer(), { maxSide:1400, maxFrames:300 });
+      busy(false);
+      if (G.count > 1){
+        setGifMode(G);
+        setImage(G.frames[0].bmp, f.name, URL.createObjectURL(f), true);
+        toast(`${G.count} images${G.truncated ? " (limité aux 300 premières)" : ""} : choisissez l'image de réglage`);
+        return;
+      }
+    } catch (e) { busy(false); toast("Gif illisible"); return; }
+  }
+  const isSvg = f.type === "image/svg+xml" || /\.svg$/i.test(f.name);
+  if (!isSvg && !f.type.startsWith("image/")){ toast("Format non reconnu"); return; }
+  let url;
+  if (isSvg){
+    try {
+      const doc = new DOMParser().parseFromString(await f.text(), "image/svg+xml");
+      const svg = doc.documentElement;
+      if (svg.nodeName.toLowerCase() !== "svg") throw 0;
+      let w = parseFloat(svg.getAttribute("width")), h = parseFloat(svg.getAttribute("height"));
+      const vb = svg.getAttribute("viewBox");
+      if (vb){ const p = vb.trim().split(/[\s,]+/).map(Number); if (!(w > 0 && h > 0) || /%/.test(svg.getAttribute("width")||"")){ w = p[2]; h = p[3]; } }
+      if (!(w > 0 && h > 0)){ w = h = 1000; }
+      if (!vb) svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+      const sc = 4400 / Math.max(w, h);       // rastérisé net jusqu'à l'export 4000 px
+      svg.setAttribute("width", w*sc); svg.setAttribute("height", h*sc);
+      url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], {type:"image/svg+xml"}));
+    } catch { toast("SVG illisible"); return; }
+  } else url = URL.createObjectURL(f);
+  const img = new Image();
+  img.onload = () => setImage(img, f.name);
+  img.onerror = () => toast("Impossible de lire ce fichier");
+  img.src = url;
+}
+async function demo(){
+  try { await document.fonts.load('500 200px "Allo"'); await document.fonts.load('italic 58px "Piazzolla"'); } catch {}
+  const c = document.createElement("canvas"); c.width = 1280; c.height = 860;
+  const x = c.getContext("2d");
+  x.fillStyle = "#000";
+  x.beginPath(); x.arc(330, 450, 210, 0, Math.PI*2); x.fill();
+  x.globalCompositeOperation = "destination-out";
+  x.beginPath(); x.arc(330, 450, 120, 0, Math.PI*2); x.fill();
+  x.globalCompositeOperation = "source-over";
+  x.font = '600 230px "Allo", system-ui, sans-serif'; x.textBaseline = "middle";
+  x.fillText("encre", 600, 400);
+  x.font = 'italic 58px "Piazzolla", Georgia, serif';
+  x.fillText("bavure, loicbp.fr", 610, 590);
+  x.fillRect(610, 650, 820, 10);
+  const img = new Image();
+  img.onload = () => setImage(img, "demo.png");
+  img.src = c.toDataURL();
+}
+
+/* ================= exports ================= */
+function busy(on, label){
+  let b = document.querySelector(".busy");
+  if (on && !b){ b = document.createElement("div"); b.className = "busy"; document.body.appendChild(b); }
+  if (on) b.textContent = label || "Calcul de l'export…";
+  if (!on && b) b.remove();
+}
+
+/* ================= gif animé ================= */
+S.gifTex = "fixed";
+function setGifMode(G){
+  S.gif = G;
+  $("gifGrp").hidden = !G; $("btnGif").hidden = !G;
+  $("btnPng").classList.toggle("key", !G);
+  $("btnPng").dataset.label = G ? "Exporter l'image en PNG" : "Exporter en PNG";
+  if (G){ $("gframe").max = G.count; $("gframe").value = 1; $("gframeV").textContent = `1 / ${G.count}`; }
+}
+function pickFrame(){
+  if (!S.gif) return;
+  const i = +$("gframe").value - 1;
+  $("gframeV").textContent = `${i+1} / ${S.gif.count}`;
+  S.img = S.gif.frames[i].bmp; S.imgId++;
+  schedule();
+}
+const tick = () => new Promise(r => setTimeout(r, 0));
+async function exportGif(){
+  const G = S.gif; if (!G) return;
+  const keep = { img:S.img, id:S.imgId, cache:S.cache };
+  const P0 = params(), tr = $("transp").checked, L = +$("gifRes").value, live = S.gifTex === "live";
+  const cache = new Map(), frames = [];
+  busy(true, `Calcul du gif · 0 / ${G.count}`);
+  await tick();
+  try {
+    for (let i = 0; i < G.count; i++){
+      S.img = G.frames[i].bmp; S.imgId = -1 - i;
+      const [W, H] = sizeFor(L);
+      const P = Object.assign({}, P0);
+      if (live) P.seed = P0.seed + (i+1)*7919;
+      for (const k of [...cache.keys()]) if (k.startsWith("src|") || (live && !k.startsWith("paper|"))) cache.delete(k);
+      const res = compute(W, H, P, cache);
+      const c = document.createElement("canvas"); c.width = W; c.height = H;
+      const ctx = c.getContext("2d", { willReadFrequently:true });
+      S.cache = cache; paint(res, ctx, tr);
+      frames.push(ctx.getImageData(0, 0, W, H));
+      busy(true, `Calcul du gif · ${i+1} / ${G.count}`);
+      await tick();
+    }
+    const blob = await LBP_GIF.encode(frames, {
+      delays: G.frames.map(f => f.delay), transparent: tr,
+      onProgress: (k, n) => busy(true, `Encodage · ${k} / ${n}`)
+    });
+    download(blob, `${baseName()}-bavure2.gif`);
+    toast(`Gif : ${G.count} images, ${(blob.size/1048576).toFixed(1)} Mo`);
+  } catch (e) {
+    toast("Mémoire insuffisante : baissez la taille du gif");
+  } finally {
+    S.img = keep.img; S.imgId = keep.id; S.cache = keep.cache;
+    busy(false);
+  }
+}
+function exportCompute(){
+  const [W, H] = sizeFor(+$("expRes").value);
+  const cache = new Map();
+  return compute(W, H, params(), cache);
+}
+function makePng(){            // → Promise<Blob>
+  return new Promise((ok, ko) => {
+    busy(true);
+    setTimeout(() => {
+      try {
+        const res = exportCompute();
+        const c = document.createElement("canvas"); c.width = res.W; c.height = res.H;
+        const keep = S.cache; S.cache = null;           // texture papier recalculée à la bonne taille
+        paint(res, c.getContext("2d"), $("transp").checked);
+        S.cache = keep;
+        c.toBlob(b => { busy(false); b ? ok(Object.assign(b, { W:res.W, H:res.H })) : ko(); }, "image/png");
+      } catch (e) { busy(false); toast("Mémoire insuffisante : baissez la résolution"); ko(e); }
+    }, 40);
+  });
+}
+$("btnPng").onclick = () => {
+  if (!S.img){ toast("Importez d'abord une image"); return; }
+  makePng().then(b => download(b, `${baseName()}-bavure2-${b.W}x${b.H}.png`), () => {});
+};
+
+/* vectorisation : marching squares + simplification */
+function trace(d, W, H, thr){
+  const get = (x,y) => (x < 0 || y < 0 || x >= W || y >= H) ? 0 : d[y*W+x];
+  const SW = W + 2;
+  const kH = (x,y) => ((y+1)*SW + (x+1))*2, kV = (x,y) => ((y+1)*SW + (x+1))*2 + 1;
+  const pts = new Map(), adj = new Map();
+  const link = (a, b) => {
+    (adj.get(a) || adj.set(a, []).get(a)).push(b);
+    (adj.get(b) || adj.set(b, []).get(b)).push(a);
+  };
+  for (let y = -1; y < H; y++){
+    for (let x = -1; x < W; x++){
+      const tl = get(x,y), tr = get(x+1,y), br = get(x+1,y+1), bl = get(x,y+1);
+      const c = (tl>=thr?8:0) | (tr>=thr?4:0) | (br>=thr?2:0) | (bl>=thr?1:0);
+      if (c === 0 || c === 15) continue;
+      const T = () => { const k = kH(x,y);   if (!pts.has(k)) pts.set(k, [x + (thr-tl)/(tr-tl), y]); return k; };
+      const B = () => { const k = kH(x,y+1); if (!pts.has(k)) pts.set(k, [x + (thr-bl)/(br-bl), y+1]); return k; };
+      const L = () => { const k = kV(x,y);   if (!pts.has(k)) pts.set(k, [x, y + (thr-tl)/(bl-tl)]); return k; };
+      const R = () => { const k = kV(x+1,y); if (!pts.has(k)) pts.set(k, [x+1, y + (thr-tr)/(br-tr)]); return k; };
+      const mid = (tl+tr+br+bl)/4 >= thr;
+      switch (c){
+        case 1: case 14: link(L(),B()); break;
+        case 2: case 13: link(B(),R()); break;
+        case 3: case 12: link(L(),R()); break;
+        case 4: case 11: link(T(),R()); break;
+        case 6: case 9:  link(T(),B()); break;
+        case 7: case 8:  link(T(),L()); break;
+        case 5:  if (mid){ link(T(),L()); link(B(),R()); } else { link(T(),R()); link(L(),B()); } break;
+        case 10: if (mid){ link(T(),R()); link(L(),B()); } else { link(T(),L()); link(B(),R()); } break;
+      }
+    }
+  }
+  const used = new Set(), loops = [];
+  for (const k0 of adj.keys()){
+    if (used.has(k0)) continue;
+    const loop = []; let prev = -1, cur = k0;
+    for (;;){
+      used.add(cur); loop.push(pts.get(cur));
+      const n = adj.get(cur);
+      const nx = n[0] !== prev ? n[0] : n[1];
+      if (nx === undefined || nx === k0 || used.has(nx)) break;
+      prev = cur; cur = nx;
+    }
+    if (loop.length > 2) loops.push(loop);
+  }
+  return loops;
+}
+function rdp(pts, tol){
+  if (pts.length < 4) return pts;
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length-1] = 1;
+  const st = [[0, pts.length-1]], t2 = tol*tol;
+  while (st.length){
+    const [a, b] = st.pop(); const [ax, ay] = pts[a], [bx, by] = pts[b];
+    const dx = bx-ax, dy = by-ay, L2 = dx*dx + dy*dy || 1e-9;
+    let md = 0, mi = -1;
+    for (let i = a+1; i < b; i++){
+      const [px, py] = pts[i];
+      const t = clamp(((px-ax)*dx + (py-ay)*dy)/L2);
+      const ex = ax + t*dx - px, ey = ay + t*dy - py, dd = ex*ex + ey*ey;
+      if (dd > md){ md = dd; mi = i; }
+    }
+    if (md > t2){ keep[mi] = 1; st.push([a, mi], [mi, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+function makeSvg(){            // → Promise<{svg, count}>
+  return new Promise((ok, ko) => {
+    busy(true);
+    setTimeout(() => {
+      try {
+        const res = exportCompute();
+        const loops = trace(res.d, res.W, res.H, .32);
+        let path = "", count = 0;
+        for (const lp of loops){
+          let area = 0;
+          for (let i = 0, j = lp.length-1; i < lp.length; j = i++) area += (lp[j][0]+lp[i][0])*(lp[j][1]-lp[i][1]);
+          if (Math.abs(area)/2 < 1.5) continue;
+          const s = rdp(lp, .35);
+          path += "M" + s.map(p => `${(p[0]+.5).toFixed(1)} ${(p[1]+.5).toFixed(1)}`).join("L") + "Z";
+          count++;
+        }
+        const bg = $("transp").checked ? "" : `<rect width="${res.W}" height="${res.H}" fill="${$("paper").value}"/>`;
+        const svg = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${res.W}" height="${res.H}" viewBox="0 0 ${res.W} ${res.H}">${bg}<path fill="${$("ink").value}" fill-rule="evenodd" d="${path}"/></svg>`;
+        busy(false); ok({ svg, count });
+      } catch (e) { busy(false); toast("Trop lourd : baissez la résolution ou le grain"); ko(e); }
+    }, 40);
+  });
+}
+$("btnSvg").onclick = () => {
+  if (!S.img){ toast("Importez d'abord une image"); return; }
+  makeSvg().then(({svg, count}) => {
+    download(new Blob([svg], {type:"image/svg+xml"}), `${baseName()}-bavure2.svg`);
+    toast(`SVG : ${count.toLocaleString("fr-FR")} formes`);
+  }, () => {});
+};
+
+/* copier le résultat : ⌘V directement dans Illustrator */
+$("btnCopy").onclick = () => {
+  if (!S.img){ toast("Importez d'abord une image"); return; }
+  if (S.copyMode === "svg"){
+    const p = makeSvg();
+    LBP.copy({
+      "text/plain":    p.then(r => new Blob([r.svg], {type:"text/plain"})),
+      "image/svg+xml": p.then(r => new Blob([r.svg], {type:"image/svg+xml"})),
+    }, "Vecteur copié : ⌘V dans Illustrator");
+  } else {
+    LBP.copy({ "image/png": makePng() }, "Image copiée : ⌘V dans Illustrator");
+  }
+};
+
+/* ================= original (maintenir) ================= */
+const orig = $("btnOrig");
+const showOrig = on => {
+  if (!S.last) return;
+  const ctx = $("out").getContext("2d");
+  if (on){
+    ctx.fillStyle = $("transp").checked ? "rgba(0,0,0,0)" : $("paper").value;
+    ctx.clearRect(0,0,S.last.W,S.last.H);
+    if (!$("transp").checked) ctx.fillRect(0,0,S.last.W,S.last.H);
+    ctx.drawImage(S.last.src, 0, 0);
+  } else schedule();
+};
+orig.addEventListener("pointerdown", e => { e.preventDefault(); showOrig(true); });
+["pointerup","pointerleave","pointercancel"].forEach(ev => orig.addEventListener(ev, () => showOrig(false)));
+
+/* ================= liaisons ================= */
+["mode","thr","margin","invert","ink","paper","transp","prev","seed","texSel"].forEach(id => $(id).addEventListener("input", schedule));
+const fmtThr = () => $("thrV").textContent = (+$("thr").value).toFixed(2);
+const fmtMar = () => $("marginV").textContent = $("margin").value + " %";
+$("thr").addEventListener("input", fmtThr); $("margin").addEventListener("input", fmtMar);
+$("cmodeSeg").addEventListener("click", e => {
+  const b = e.target.closest("button[data-v]"); if (!b) return;
+  S.cmode = b.dataset.v;
+  [...$("cmodeSeg").children].forEach(x => x.setAttribute("aria-pressed", x === b));
+  schedule();
+});
+$("expRes").addEventListener("change", () => {
+  $("stWarn").textContent = +$("expRes").value >= 4000 ? "Export 4000 px : lent et gourmand en mémoire." : "";
+});
+const pick = () => $("file").click();
+$("btnPick").onclick = $("btnPick2").onclick = pick;
+$("btnDemo").onclick = demo;
+$("file").onchange = e => { loadFile(e.target.files[0]); e.target.value = ""; };
+
+// glisser-déposer + collage (⌘V, y compris le SVG copié dans Illustrator) : lbp-shell.js
+S.copyMode = "png";
+$("gframe").addEventListener("input", pickFrame);
+$("btnGif").onclick = exportGif;
+document.addEventListener("DOMContentLoaded", () => {
+  LBP.seg($("gTexSeg"), v => { S.gifTex = v; });
+  LBP.seg($("copySeg"), v => { S.copyMode = v; });
+  LBP.onFile(loadFile, { label:"Déposez le fichier" });
+  $("btnPaste").onclick = () => LBP.pasteFromClipboard(loadFile);
+});
+renderPresets(); renderInks(); renderTexSel();
+fmtThr(); fmtMar(); update();
+})();
+</script>
+<script src="/assets/lbp-shell.js"></script>
+<script src="/assets/lbp-gif.js"></script>
+</body>
+</html>
