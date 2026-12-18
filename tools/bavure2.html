@@ -598,6 +598,9 @@ const PAPERS = {
   "g-journal":   { label:"journal (absorbant)",        n:3.2, len:[1.2,4], w:[.12,.3], a:.16, cl:1,  to:.45, bu:0 },
   "g-kraft":     { label:"kraft (fibres longues)",     n:1.6, len:[8,28],  w:[.25,.7], a:.18, cl:.7, to:.4,  bu:0 },
   "g-lisse":     { label:"lisse (couché)",             n:.3,  len:[2,6],   w:[.12,.3], a:.08, cl:.3, to:.25, bu:0 },
+  "g-lin":       { label:"toile de lin (gaufré)",      n:.8,  len:[2,7],   w:[.15,.35],a:.1,  cl:.4, to:.2,  bu:0, pat:"lin" },
+  "g-lin-fin":   { label:"toile fine (gaufré serré)",  n:.8,  len:[2,7],   w:[.15,.35],a:.1,  cl:.4, to:.2,  bu:0, pat:"linfin" },
+  "g-verge":     { label:"vergé (lignes)",             n:1.2, len:[2,8],   w:[.15,.4], a:.12, cl:.5, to:.3,  bu:0, pat:"verge" },
 };
 const zNorm = a => {
   let s = 0, s2 = 0; const N = a.length;
@@ -643,11 +646,37 @@ function paperField(W, H, k, P, cache){
     const fb = gblur(f, W, H, .45*k);
     const cl = field(W,H,k,{scale:16*sc, oct:3, seed:777}), to = field(W,H,k,{scale:.8*sc, oct:2, seed:778});
     const bu = T.bu ? field(W,H,k,{scale:4.5*sc, oct:2, seed:779}) : null;
+    // papiers structurés : gaufrage toile (fils croisés irréguliers) ou vergé (lignes serrées + pontuseaux)
+    let pat = null;
+    if (T.pat){
+      pat = new Float32Array(N);
+      const jx = field(W,H,k,{scale:6*sc, oct:2, seed:780}), jy = field(W,H,k,{scale:6*sc, oct:2, seed:781});
+      const th = field(W,H,k,{scale:2.5*sc, oct:2, seed:782});
+      const pp = (T.pat === "linfin" ? 2.2 : 3.4)*sc;
+      for (let y = 0, i = 0; y < H; y++){
+        for (let x = 0; x < W; x++, i++){
+          const ux = x/k, uy = y/k;
+          if (T.pat === "verge"){
+            const laid = Math.pow(Math.abs(Math.sin(Math.PI*(uy/(5*sc) + jx[i]*.05))), .8);
+            const cp = 150*sc, cm = ((ux + jy[i]*2) % cp + cp) % cp - cp/2;
+            pat[i] = laid*.75 - Math.exp(-cm*cm/(3*sc*sc))*1.1;              // pontuseau : ligne plus fine du papier
+          } else {
+            const u = ux/pp + jy[i]*.18, v = uy/pp + jx[i]*.18;
+            const a = Math.abs(Math.sin(Math.PI*u)), b = Math.abs(Math.sin(Math.PI*v));
+            const over = ((Math.floor(u) + Math.floor(v)) & 1) ? 1 : 0;       // fil dessus / dessous
+            const t = 1 + th[i]*.25;                                           // épaisseur irrégulière des fils
+            pat[i] = (over ? Math.max(b*t, a*.7) : Math.max(a*t, b*.7));
+          }
+        }
+      }
+      zNorm(pat);
+    }
     for (let i = 0; i < N; i++){
       let v = cl[i]*.4*T.cl + to[i]*.3*T.to + fb[i]*1.6;
       if (bu) v += (bu[i] > 0 ? bu[i] : bu[i]*.25)*.9;
+      if (pat) v += pat[i]*(T.pat === "verge" ? .55 : 1.1);
       h[i] = v;
-      z[i] = fb[i]*2 - cl[i]*.35*T.cl + to[i]*.25;
+      z[i] = fb[i]*2 - cl[i]*.35*T.cl + to[i]*.25 - (pat ? pat[i]*(T.pat === "verge" ? .3 : .9) : 0);   // l'encre file dans les creux du gaufrage
     }
     zNorm(h); for (let i = 0; i < N; i++) h[i] = 1/(1 + Math.exp(-h[i]*.9));
     zNorm(z);
