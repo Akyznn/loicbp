@@ -19,5 +19,8 @@ window.LBP_TOOLS = [
   { name: "Studio Rendu — rendu 3D réaliste", file: "tools/rendu.html", img: "", desc: "OBJ/STL, matériaux, path tracing, PNG sans fond" },
   { name: "Tirage — trames, couches, repérage", file: "tools/tirage.html", img: "assets/previews/tirage.webp", desc: "simulation riso, offset, sérigraphie ; décalage par couche, séparations" },
   { name: "Verre — réfraction, motif, lumière", file: "tools/verre.html", img: "assets/previews/verre.webp", desc: "verre cannelé, carreaux, martelé, motifs perso ; dispersion, dépoli, export PNG" },
-  { name: "Points de croix — image en broderie", file: "tools/points-de-croix.html", img: "assets/previews/points-de-croix.webp", desc: "rendu brodé ou grille à broder, points perso SVG/PNG, retouche point par point, export PNG et SVG avec ou sans fond" }
+  { name: "Points de croix — image en broderie", file: "tools/points-de-croix.html", img: "assets/previews/points-de-croix.webp", desc: "rendu brodé ou grille à broder, points perso SVG/PNG, retouche point par point, export PNG et SVG avec ou sans fond" },
+  { name: "Bombe — spray, coulures, mur", file: "tools/bombe.html", img: "assets/previews/bombe.webp", desc: "peinture en bombe : palette réduite, nuage, postillons, coulures ; papier, béton, briques, carton, toile" },
+  { name: "Cathodique — écran CRT", file: "tools/cathodique.html", img: "assets/previews/cathodique.webp", desc: "lignes de balayage, masque à points / grille / fentes, halo, courbure, aberration ; monochromes vert et ambre" },
+  { name: "Taille-douce — gravure de billet", file: "tools/taille-douce.html", img: "assets/previews/taille-douce.webp", desc: "image regravée en lignes ondulées à épaisseur variable, hachures croisées, fond guilloché ; export PNG et SVG vectoriel" }
 ];

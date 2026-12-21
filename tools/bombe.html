@@ -1,0 +1,935 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>lbp — bombe</title>
+<script src="../analytics.js"></script>
+<script src="../gate.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Piazzolla:ital@0;1&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/lbp-shell.css">
+<style>
+/* propre à l'outil : préréglages, zoom de l'aperçu */
+.saverow{display:grid;grid-template-columns:1fr auto;gap:8px;margin:6px 0}
+.saverow input{width:100%;background:rgba(255,255,255,.8);border:1px solid rgba(15,15,15,.15);border-radius:4px;padding:.45em .7em;font-size:15px}
+.saverow input:focus{border-color:var(--blue);outline:none}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+#view{overflow:hidden}
+#frame{transform-origin:50% 50%;transition:transform .18s var(--ease-out);will-change:transform}
+#frame.dragging{transition:none}
+.stage.zoomed{cursor:grab;touch-action:none}
+.stage.zoomed.grabbing{cursor:grabbing}
+#out.px{image-rendering:pixelated}
+.sublab{font-size:13px;font-style:italic;opacity:.6;margin-top:6px}
+.pal{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
+.chip{position:relative;width:28px;height:28px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1px var(--line);overflow:hidden;transition:transform .2s var(--ease-out)}
+.chip:hover{transform:scale(1.12)}
+.chip.mod{box-shadow:0 0 0 2px #fdfdfd,0 0 0 3.5px var(--blue)}
+.chip input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <h1 data-ants>bombe</h1>
+  <p>spray, coulures, mur</p>
+</header>
+<a class="back" href="../toolbox.html" data-umami-event="retour-toolbox">← toolbox</a>
+
+<main class="stage" id="view">
+  <div class="sheet">
+    <div class="frame" id="frame" hidden><canvas id="out"></canvas></div>
+    <div class="empty" id="empty">
+      <svg aria-hidden="true"><rect class="rb" x=".5" y=".5" width="99%" height="99%"/><rect class="rw" x=".5" y=".5" width="99%" height="99%"/></svg>
+      <b>Déposez un dessin, un logo ou une image</b>
+      <p>idéalement des aplats de couleur avec un fond transparent ou blanc… ou collez-le avec ⌘V</p>
+      <div class="row">
+        <button class="btn" id="btnPick2">Choisir un fichier</button>
+        <button class="btn ghost" id="btnDemo">Essayer la démo</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<aside class="panel" aria-label="Réglages">
+  <section class="grp">
+    <h2>Source</h2>
+    <div class="thumb">
+      <div class="box"><img id="thumb" alt="" hidden><span id="thumbEmpty" style="opacity:.35">+</span></div>
+      <div class="meta" id="srcMeta">Aucune image</div>
+    </div>
+    <div class="ctl wide"><label for="bgmode">Ce qui est peint</label>
+      <select id="bgmode" data-p>
+        <option value="auto">Auto (transparence ou fond blanc)</option>
+        <option value="alpha">Zones opaques</option>
+        <option value="light">Tout sauf le fond clair</option>
+        <option value="all">Toute l'image</option>
+      </select></div>
+    <div class="ctl" data-show="bgmode=auto|light"><label for="bgthr">Fond clair à partir de</label><span class="val" id="bgthrV"></span>
+      <input type="range" id="bgthr" min=".5" max=".99" step=".01" value=".9" data-p></div>
+    <div class="ctl"><label for="margin">Marge autour</label><span class="val" id="marginV"></span>
+      <input type="range" id="margin" min="0" max="25" step="1" value="10" data-p></div>
+  </section>
+
+  <section class="grp">
+    <h2>Préréglages</h2>
+    <div class="ctl wide"><select id="preset" aria-label="Préréglage"><option value="">Choisir un rendu…</option></select></div>
+    <div class="saverow">
+      <input type="text" id="presetName" placeholder="nom de mon rendu" maxlength="40" aria-label="Nom du rendu à enregistrer">
+      <button class="btn" id="btnSavePreset">enregistrer</button>
+    </div>
+    <div class="btnrow"><button class="btn ghost" id="btnDelPreset" hidden>supprimer ce rendu</button></div>
+    <div class="seedrow">
+      <input type="number" id="seed" value="1" min="1" max="99999" aria-label="Graine">
+      <button class="btn ghost" id="btnSeed">Nouvelle graine</button>
+    </div>
+    <p class="hint">Même graine et mêmes réglages donnent le même rendu. Le dé bleu d'un groupe ne randomise que lui. Vos rendus restent dans ce navigateur.</p>
+  </section>
+
+  <div id="dyn"></div>
+
+  <section class="grp">
+    <h2>Fond &amp; contour</h2>
+    <div class="swatches">
+      <label class="sw"><input type="color" id="bg" value="#eeeae2" data-p> Support</label>
+      <label class="sw"><input type="color" id="outc" value="#141414" data-p> Contour</label>
+    </div>
+    <div class="ctl inline"><input type="checkbox" id="transp" data-p><label for="transp">Fond transparent (peinture seule)</label></div>
+  </section>
+
+  <section class="grp">
+    <h2>Aperçu &amp; export</h2>
+    <div class="ctl wide"><label for="prev">Qualité de l'aperçu</label>
+      <select id="prev"><option value="600">Rapide · 600 px</option><option value="900" selected>Normale · 900 px</option><option value="1300">Fine · 1300 px</option></select></div>
+    <div class="ctl wide"><label for="expRes">Taille de l'export (côté long)</label>
+      <select id="expRes"><option value="1000">1000 px</option><option value="2000" selected>2000 px</option><option value="3000">3000 px</option><option value="4000">4000 px</option></select></div>
+    <p class="hint">L'image est réduite à quelques couleurs, chacune peinte comme une couche de bombe, de la plus claire à la plus foncée. Distances calibrées pour une image de 1000 px : le rendu est identique à toutes les tailles.</p>
+  </section>
+  <div class="stats"><span>Aperçu <span id="stSize">—</span></span><span>Calcul <span id="stTime">—</span></span><span id="stWarn"></span></div>
+</aside>
+
+<nav class="dock" aria-label="Actions">
+  <button class="di" id="btnPick" data-label="Importer" data-umami-event="bombe-import">
+    <svg viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 14v4.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V14"/></svg></button>
+  <button class="di" id="btnPaste" data-label="Coller (⌘V)" data-umami-event="bombe-coller">
+    <svg viewBox="0 0 24 24"><rect x="5.5" y="5" width="13" height="16" rx="2"/><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1M9 11h6M9 15h4"/></svg></button>
+  <button class="di" id="btnRandAll" data-label="Tout randomiser" data-umami-event="bombe-random">
+    <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r=".9" fill="#0f0f0f"/><circle cx="15" cy="15" r=".9" fill="#0f0f0f"/><circle cx="15" cy="9" r=".9" fill="#0f0f0f"/><circle cx="9" cy="15" r=".9" fill="#0f0f0f"/><circle cx="12" cy="12" r=".9" fill="#0f0f0f"/></svg></button>
+  <button class="di" id="btnZoom" data-label="Zoom : ajusté">
+    <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></svg></button>
+  <button class="di" id="btnOrig" data-label="Maintenir : original">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="#0f0f0f"/></svg></button>
+  <span class="sep"></span>
+  <button class="di" id="btnCopy" data-label="Copier le résultat" data-umami-event="bombe-copier">
+    <svg viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6A2 2 0 0 0 13.5 4H6A2 2 0 0 0 4 6v7.5a2 2 0 0 0 2 2h2.5"/></svg></button>
+  <button class="di key" id="btnPng" data-label="Exporter en PNG" data-umami-event="bombe-png">PNG</button>
+
+</nav>
+<input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" hidden>
+
+<script src="/assets/lbp-shell.js"></script>
+<script>
+(() => {
+"use strict";
+/* ================= utilitaires communs ================= */
+const $ = id => document.getElementById(id);
+const S = { img:null, imgId:0, name:"", cache:new Map(), cacheKey:"", last:null, copyMode:"png" };
+const clamp = (v,a=0,b=1) => v < a ? a : v > b ? b : v;
+const ss = (a,b,x) => { const t = clamp((x-a)/(b-a)); return t*t*(3-2*t); };
+const mix = (a,b,t) => a + (b-a)*t;
+const hex2rgb = h => { h = h.replace("#",""); return [0,2,4].map(i => parseInt(h.slice(i,i+2),16)); };
+function mulberry32(a){ return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a>>>15, 1 | a); t = t + Math.imul(t ^ t>>>7, 61 | t) ^ t; return ((t ^ t>>>14) >>> 0) / 4294967296; }; }
+function hash(ix, iy, s){
+  let h = Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263) ^ Math.imul(s, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+function vnoise(x, y, s){
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x-ix, fy = y-iy;
+  const ux = fx*fx*(3-2*fx), uy = fy*fy*(3-2*fy);
+  const a = hash(ix,iy,s), b = hash(ix+1,iy,s), c = hash(ix,iy+1,s), d = hash(ix+1,iy+1,s);
+  return a + (b-a)*ux + (c-a)*uy + (a-b-c+d)*ux*uy;
+}
+// champ fBm normalisé (moyenne 0, écart-type 1) ; scale en unités « image 1000 px »
+function field(W, H, k, o){
+  const N = W*H, out = new Float32Array(N);
+  const ang = o.ang || 0, ca = Math.cos(ang), sa = Math.sin(ang), an = o.aniso || 1;
+  const inv = 1 / (o.scale * k), oct = o.oct || 3;
+  let sum = 0, sum2 = 0, i = 0;
+  for (let y = 0; y < H; y++){
+    for (let x = 0; x < W; x++, i++){
+      const u = (x*ca + y*sa) * inv / an, v = (-x*sa + y*ca) * inv;
+      let a = 1, f = 1, t = 0;
+      for (let q = 0; q < oct; q++){ t += a * vnoise(u*f + q*17.3, v*f + q*31.7, o.seed + q*101); a *= .5; f *= 2; }
+      out[i] = t; sum += t; sum2 += t*t;
+    }
+  }
+  const m = sum/N, sd = Math.sqrt(Math.max(1e-9, sum2/N - m*m));
+  for (let j = 0; j < N; j++) out[j] = (out[j]-m)/sd;
+  return out;
+}
+// flou gaussien approché (3 boîtes)
+function boxes(sigma){
+  const n = 3, wI = Math.sqrt(12*sigma*sigma/n + 1);
+  let wl = Math.floor(wI); if (wl % 2 === 0) wl--;
+  const wu = wl + 2, m = Math.round((12*sigma*sigma - n*wl*wl - 4*n*wl - 3*n) / (-4*wl - 4));
+  return [0,1,2].map(i => (i < m ? wl : wu));
+}
+function boxH(s, d, W, H, r){
+  const ia = 1/(r+r+1);
+  for (let y = 0; y < H; y++){
+    const o = y*W; let acc = 0;
+    for (let x = 0; x < Math.min(r, W); x++) acc += s[o+x];
+    for (let x = 0; x < W; x++){
+      const ad = x + r; if (ad < W) acc += s[o+ad];
+      const rm = x - r - 1; if (rm >= 0) acc -= s[o+rm];
+      d[o+x] = acc*ia;
+    }
+  }
+}
+function boxV(s, d, W, H, r){
+  const ia = 1/(r+r+1);
+  for (let x = 0; x < W; x++){
+    let acc = 0;
+    for (let y = 0; y < Math.min(r, H); y++) acc += s[y*W+x];
+    for (let y = 0; y < H; y++){
+      const ad = y + r; if (ad < H) acc += s[ad*W+x];
+      const rm = y - r - 1; if (rm >= 0) acc -= s[rm*W+x];
+      d[y*W+x] = acc*ia;
+    }
+  }
+}
+function gblur(src, W, H, sigma){
+  if (sigma < .35) return src;
+  const a = Float32Array.from(src), b = new Float32Array(src.length);
+  for (const w of boxes(sigma)){ const r = (w-1)>>1; if (r < 1) continue; boxH(a,b,W,H,r); boxV(b,a,W,H,r); }
+  return a;
+}
+// disque antialiasé « max » dans un tableau de couverture
+function disc(arr, W, H, cx, cy, r, v = 1){
+  const x0 = Math.max(0, Math.floor(cx-r-1)), x1 = Math.min(W-1, Math.ceil(cx+r+1));
+  const y0 = Math.max(0, Math.floor(cy-r-1)), y1 = Math.min(H-1, Math.ceil(cy+r+1));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++){
+    const d = Math.hypot(x+.5-cx, y+.5-cy), a = clamp(r + .5 - d)*v, j = y*W+x;
+    if (a > arr[j]) arr[j] = a;
+  }
+}
+// l'image source dessinée dans W×H avec une marge (en % du côté long)
+function sourceCanvas(W, H, marginPct){
+  const m = Math.round(Math.max(W,H) * (marginPct || 0)/100);
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const cx = cv.getContext("2d", { willReadFrequently:true });
+  cx.imageSmoothingQuality = "high";
+  cx.drawImage(S.img, m, m, W-2*m, H-2*m);
+  return { cv, data: cx.getImageData(0,0,W,H).data, m };
+}
+const DICE = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#fff" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1" fill="#fff"/><circle cx="15" cy="15" r="1" fill="#fff"/><circle cx="12" cy="12" r="1" fill="#fff"/></svg>`;
+
+/* ================= bombe : peinture en spray ================= */
+const TOOL = {
+  slug: "bombe",
+  keep: ["bgmode", "bgthr", "margin", "transp"],
+  statics: [{ id:"bgthr", dec:2 }, { id:"margin", unit:" %" }],
+  groups: [
+    { name:"Couleurs", items:[
+      { id:"ncol",    label:"Nombre de couleurs",       min:2,  max:12,  step:1,   val:6,   rnd:[3,8] },
+      { id:"sat",     label:"Saturation",               min:-1, max:1,   step:.01, val:.15, rnd:[-.2,.5], dec:2 },
+      { id:"outline", label:"Contour ajouté",           min:0,  max:40,  step:.5,  val:0,   rnd:[4,18], zero:.5, dec:1 },
+      { type:"check", id:"inner", label:"Trait entre les couleurs", val:false, rnd:.3 },
+      { id:"innerw",  label:"Épaisseur du trait",       min:.5, max:14,  step:.5,  val:3.5, rnd:[2,6], dec:1, show:"inner=true" },
+    ], html:`<p class="sublab">palette : cliquez une pastille pour la repeindre</p><div class="pal" id="pal"></div>
+      <div class="btnrow"><button class="btn ghost" id="btnPalReset" hidden>revenir aux couleurs d'origine</button></div>` },
+    { name:"Jet", items:[
+      { id:"soft",   label:"Douceur du bord",          min:.3, max:14,  step:.1,  val:2.4, rnd:[1,5], dec:1 },
+      { id:"press",  label:"Pression (couvrance)",     min:.4, max:1,   step:.01, val:.95, rnd:[.8,1], dec:2 },
+      { id:"over",   label:"Portée du nuage",          min:2,  max:90,  step:1,   val:16,  rnd:[8,35] },
+      { id:"overA",  label:"Densité du nuage",         min:0,  max:1,   step:.01, val:.38,  rnd:[.1,.6], dec:2 },
+      { id:"mot",    label:"Irrégularité",             min:0,  max:1,   step:.01, val:.35, rnd:[.1,.7], dec:2 },
+      { id:"mscale", label:"Échelle de l'irrégularité", min:4, max:200, step:1,   val:45,  rnd:[15,90] },
+      { id:"streak", label:"Passes",                   min:0,  max:1,   step:.01, val:.3,  rnd:[0,.7], dec:2 },
+      { id:"sang",   label:"Angle des passes",         min:0,  max:180, step:1,   val:65,  rnd:[0,180], unit:"°" },
+    ]},
+    { name:"Postillons", items:[
+      { id:"speck",  label:"Postillons",               min:0,  max:1,   step:.01, val:.55, rnd:[.2,.9], dec:2 },
+      { id:"spsize", label:"Taille des postillons",    min:.4, max:6,   step:.1,  val:1.3, rnd:[.8,2.5], dec:1 },
+      { id:"splat",  label:"Éclaboussures",            min:0,  max:400, step:1,   val:25,  rnd:[0,90] },
+      { id:"ssize",  label:"Taille des éclaboussures", min:1,  max:14,  step:.5,  val:3.5, rnd:[2,6], dec:1 },
+    ]},
+    { name:"Coulures", items:[
+      { id:"drips",  label:"Quantité",                 min:0,  max:1,   step:.01, val:.35, rnd:[0,.7], dec:2 },
+      { id:"dlen",   label:"Longueur",                 min:5,  max:500, step:1,   val:110, rnd:[40,220] },
+      { id:"dwid",   label:"Largeur",                  min:1,  max:16,  step:.5,  val:4.5, rnd:[2.5,8], dec:1 },
+      { id:"dwob",   label:"Ondulation",               min:0,  max:1,   step:.01, val:.25, rnd:[0,.6], dec:2 },
+    ]},
+    { name:"Support", items:[
+      { type:"select", id:"surf", label:"Peint sur", val:"papier", rnd:["papier","beton","brique","carton","toile"],
+        opts:[["papier","papier"],["beton","mur en béton"],["brique","mur de briques"],["carton","carton"],["toile","toile"]] },
+      { id:"rel",    label:"Relief (lumière rasante)", min:0,  max:1.5, step:.01, val:.5,  rnd:[.2,1], dec:2 },
+      { id:"acc",    label:"Peinture dans les creux",  min:0,  max:1,   step:.01, val:.45, rnd:[0,.8], dec:2 },
+      { id:"sscale", label:"Échelle du support",       min:.4, max:3,   step:.05, val:1,   rnd:[.7,1.6], dec:2 },
+    ]},
+  ],
+  presets: {
+    "Graff propre":     {},
+    "Vandale":          { soft:3.6, over:30, overA:.45, mot:.5, speck:.85, spsize:1.6, splat:140, drips:.75, dlen:230, dwid:5.5, outline:10, surf:"beton", bg:"#bdb8ae" },
+    "Pochoir":          { soft:.8, over:7, overA:.22, mot:.2, streak:0, speck:.35, splat:0, drips:.08, dlen:40, surf:"carton", bg:"#c9a77c", rel:.4 },
+    "Mur de briques":   { surf:"brique", bg:"#a24e36", rel:.85, acc:.7, outline:9, drips:.45, over:22, overA:.35 },
+    "Fresque délavée":  { press:.72, mot:.7, mscale:60, streak:.6, overA:.18, drips:.15, sat:-.35, surf:"beton", bg:"#ddd6c8", speck:.3 },
+    "Sans coulure":     { drips:0, splat:0, speck:.3, overA:.2 },
+    "Brume fine":       { soft:7, over:55, overA:.6, speck:.9, spsize:.7, splat:0, drips:0, mot:.25, streak:.15 },
+  },
+};
+
+S.palOv = {}; S.palSig = "";
+TOOL.onImage = () => { S.palOv = {}; };
+TOOL.origBg = () => $("bg").value;
+TOOL.saveLook = L => { L.palOv = Object.assign({}, S.palOv); };
+TOOL.onLook = L => { S.palOv = L.palOv ? Object.assign({}, L.palOv) : {}; S.palSig = ""; };
+
+/* ---------- source : ce qui est peint + couleurs ---------- */
+function sourceStage(W, H, P){
+  const { cv, data, m } = sourceCanvas(W, H, P.margin), N = W*H;
+  let mode = P.bgmode;
+  if (mode === "auto"){
+    let inner = 0;
+    for (let y = m+1; y < H-m-1 && inner < 50; y += 3) for (let x = m+1; x < W-m-1; x += 7){ if (data[(y*W+x)*4+3] < 250 && ++inner >= 50) break; }
+    mode = inner >= 50 ? "alpha" : "light";
+  }
+  const v = new Float32Array(N), rgb = new Float32Array(N*3), t = P.bgthr;
+  for (let i = 0; i < N; i++){
+    const r = data[i*4]/255, g = data[i*4+1]/255, b = data[i*4+2]/255, a = data[i*4+3]/255;
+    let c = a;
+    if (mode === "light"){
+      const L = .2126*r + .7152*g + .0722*b, sat = Math.max(r,g,b) - Math.min(r,g,b);
+      c = a * (1 - ss(t - .04, t + .02, L) * (1 - ss(.08, .2, sat)));
+    } else if (mode === "all"){
+      const x = i % W, y = (i / W) | 0; c = (x >= m && x < W-m && y >= m && y < H-m) ? 1 : 0;
+    }
+    v[i] = c; rgb[i*3] = r; rgb[i*3+1] = g; rgb[i*3+2] = b;
+  }
+  return { v, rgb, cv };
+}
+// k-moyennes : réduit l'image à quelques couleurs de bombe
+function quantize(src, n, N){
+  const rng = mulberry32(7), pts = [];
+  const step = Math.max(1, Math.floor(N / 40000));
+  for (let i = 0; i < N; i += step) if (src.v[i] > .6) pts.push(i);
+  if (!pts.length) return { lab:new Int8Array(N).fill(-1), pal:[] };
+  const C = [], d2 = new Float32Array(pts.length).fill(1e9);
+  const at = (i, q) => src.rgb[i*3+q];
+  C.push([0,1,2].map(q => at(pts[Math.floor(rng()*pts.length)], q)));
+  while (C.length < n){                                   // k-means++
+    let sum = 0;
+    for (let j = 0; j < pts.length; j++){
+      const c = C[C.length-1], dd = (at(pts[j],0)-c[0])**2 + (at(pts[j],1)-c[1])**2 + (at(pts[j],2)-c[2])**2;
+      if (dd < d2[j]) d2[j] = dd; sum += d2[j];
+    }
+    if (sum < 1e-6) break;
+    let r = rng()*sum, j = 0;
+    for (; j < pts.length - 1; j++){ r -= d2[j]; if (r <= 0) break; }
+    C.push([0,1,2].map(q => at(pts[j], q)));
+  }
+  const near = i => { let best = 0, bd = 1e9; for (let c = 0; c < C.length; c++){ const dd = (at(i,0)-C[c][0])**2 + (at(i,1)-C[c][1])**2 + (at(i,2)-C[c][2])**2; if (dd < bd){ bd = dd; best = c; } } return best; };
+  for (let it = 0; it < 10; it++){
+    const acc = C.map(() => [0,0,0,0]);
+    for (const i of pts){ const c = near(i), a = acc[c]; a[0] += at(i,0); a[1] += at(i,1); a[2] += at(i,2); a[3]++; }
+    acc.forEach((a, c) => { if (a[3]) C[c] = [a[0]/a[3], a[1]/a[3], a[2]/a[3]]; });
+  }
+  // du plus clair au plus foncé : le sombre se pose en dernier, comme un graffeur
+  const order = C.map((c, i) => [i, .2126*c[0] + .7152*c[1] + .0722*c[2]]).sort((a, b) => b[1] - a[1]).map(o => o[0]);
+  const remap = new Int8Array(C.length); order.forEach((o, i) => remap[o] = i);
+  const lab = new Int8Array(N).fill(-1);
+  for (let i = 0; i < N; i++) if (src.v[i] > .02) lab[i] = remap[near(i)];
+  return { lab, pal: order.map(o => C[o].map(x => Math.round(x*255))) };
+}
+
+/* ---------- support : papier, béton, briques, carton, toile ---------- */
+function surface(W, H, k, P){
+  const N = W*H, sc = P.sscale, h = new Float32Array(N), tint = new Float32Array(N), hol = new Float32Array(N);
+  let mort = null;
+  const t = P.surf;
+  if (t === "papier"){
+    const n1 = field(W,H,k,{ scale:.9*sc, oct:2, seed:11 }), n2 = field(W,H,k,{ scale:30*sc, oct:3, seed:12 });
+    for (let i = 0; i < N; i++){ h[i] = .5 + n1[i]*.1 + n2[i]*.05; tint[i] = 1 + n2[i]*.012 + n1[i]*.008; }
+  } else if (t === "beton"){
+    const n1 = field(W,H,k,{ scale:1.2*sc, oct:3, seed:21 }), n2 = field(W,H,k,{ scale:14*sc, oct:4, seed:22 }), n3 = field(W,H,k,{ scale:110*sc, oct:3, seed:23 });
+    for (let i = 0; i < N; i++){ h[i] = .5 + n1[i]*.16 + n2[i]*.1; tint[i] = 1 + n3[i]*.045 + n2[i]*.022 + n1[i]*.025; }
+    const cs = 5*sc*k, rng = mulberry32(24), np = Math.round(W*H/(cs*cs)*.06);   // bulles du béton
+    const pit = new Float32Array(N);
+    for (let q = 0; q < np; q++) disc(pit, W, H, rng()*W, rng()*H, Math.max(.6, cs*(.08 + Math.pow(rng(), 3)*.35)));
+    for (let i = 0; i < N; i++){ hol[i] = pit[i]; h[i] -= pit[i]*.5; tint[i] *= 1 - pit[i]*.18; }
+  } else if (t === "brique"){
+    const bh = 72*sc*k, bw = 205*sc*k, mw = 10*sc*k;
+    const n1 = field(W,H,k,{ scale:1.4*sc, oct:3, seed:31 }), n2 = field(W,H,k,{ scale:22*sc, oct:3, seed:32 }), n3 = field(W,H,k,{ scale:6*sc, oct:2, seed:33 });
+    mort = new Float32Array(N);
+    for (let y = 0, i = 0; y < H; y++){
+      const row = Math.floor(y/bh), ly = y - row*bh, off = (row & 1) ? bw/2 : 0;
+      for (let x = 0; x < W; x++, i++){
+        const xx = x + off, col = Math.floor(xx/bw), lx = xx - col*bw;
+        const dm = Math.min(lx, bw-lx, ly, bh-ly) + n3[i]*mw*.18;
+        const m = 1 - ss(mw*.32, mw*.62, dm);
+        mort[i] = m; hol[i] = m;
+        const bt = 1 + (hash(col, row, 34) - .5)*.18 + n2[i]*.04;
+        h[i] = .55 + n1[i]*.12 - m*.45 + ss(0, mw*1.3, dm)*.08;
+        tint[i] = mix(bt, 1 + n1[i]*.05, m) + n1[i]*.03;
+      }
+    }
+  } else if (t === "carton"){
+    const n1 = field(W,H,k,{ scale:5*sc, oct:3, seed:41, aniso:10 }), n2 = field(W,H,k,{ scale:.8*sc, oct:2, seed:42 }), n3 = field(W,H,k,{ scale:70*sc, oct:3, seed:43 });
+    for (let i = 0; i < N; i++){ h[i] = .5 + n2[i]*.09 + n1[i]*.06; tint[i] = 1 + n1[i]*.035 + n3[i]*.03 + n2[i]*.01; }
+  } else {                                                  // toile tissée
+    const pp = 3.4*sc*k, n2 = field(W,H,k,{ scale:1.5*sc, oct:2, seed:51 }), n3 = field(W,H,k,{ scale:60*sc, oct:3, seed:52 });
+    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++){
+      const u = x/pp + n2[i]*.12, v = y/pp - n2[i]*.12;
+      const a = Math.abs(Math.sin(Math.PI*u)), b = Math.abs(Math.sin(Math.PI*v));
+      const w = ((Math.floor(u) + Math.floor(v)) & 1) ? Math.max(b, a*.6) : Math.max(a, b*.6);
+      h[i] = .3 + w*.45 + n2[i]*.05; hol[i] = (1 - w)*.7; tint[i] = 1 + (w - .6)*.05 + n3[i]*.02;
+    }
+  }
+  return { h, tint, hol, mort };
+}
+
+/* ---------- une couche de peinture ---------- */
+function sprayLayer(mask, W, H, k, P, F, seedL, drips){
+  const N = W*H, a = new Float32Array(N);
+  const b = gblur(mask, W, H, Math.max(.4, P.soft*k)), f = gblur(mask, W, H, Math.max(1, P.over*k));
+  const core = new Float32Array(N);
+  for (let i = 0; i < N; i++){
+    const c = ss(.32, .68, b[i]); core[i] = c;
+    const dens = P.press * (1 - P.mot*.55*ss(-1.6, 1.6, F.mo[i])) * (1 - P.streak*.5*ss(-.6, 1.8, F.st[i]));
+    const haze = P.overA*.75*Math.pow(Math.max(0, f[i]), .9)*(1 - c*.85);
+    a[i] = Math.max(c*dens, haze);
+  }
+  // postillons : petites gouttes rondes, plus nombreuses près de la forme
+  if (P.speck > 0){
+    [[2.2, .55, 0], [5, .14, 1]].forEach(([mul, pr, sv]) => {
+      const ds = Math.max(1.4, P.spsize*k*mul), s0 = seedL*17 + sv*7;
+      const gw = Math.ceil(W/ds), gh = Math.ceil(H/ds);
+      for (let cy = 0; cy < gh; cy++) for (let cx = 0; cx < gw; cx++){
+        const px = Math.min(W-1, Math.floor((cx+.5)*ds)), py = Math.min(H-1, Math.floor((cy+.5)*ds)), fc = f[py*W+px];
+        if (fc < .004 || core[py*W+px] > .95) continue;
+        if (hash(cx, cy, s0) > P.speck*pr*Math.pow(fc, .75)) continue;
+        const r = ds*.5*(.3 + .7*hash(cx, cy, s0+2));
+        const ox = (cx + .5 + (hash(cx, cy, s0+3) - .5)*(1 - 2*r/ds))*ds, oy = (cy + .5 + (hash(cx, cy, s0+4) - .5)*(1 - 2*r/ds))*ds;
+        disc(a, W, H, ox, oy, r, .95);
+      }
+    });
+  }
+  // coulures : sous les bords bas de la peinture
+  if (drips && P.drips > 0){
+    const off = Math.max(2, Math.round(2.5*k)), cand = [];
+    for (let y = 0; y < H - off; y += 2) for (let x = 0; x < W; x += 2){ const i = y*W+x; if (core[i] > .6 && core[i+off*W] < .25) cand.push(i); }
+    const n = Math.min(500, Math.round(cand.length / k * P.drips * .06)), rng = mulberry32(seedL*97 + 5);
+    for (let q = 0; q < n && cand.length; q++){
+      const i = cand[Math.floor(rng()*cand.length)], x0 = i % W, y0 = (i / W) | 0;
+      const len = P.dlen*k*(.2 + Math.pow(rng(), 2)*1.1), w = P.dwid*k*(.45 + rng()*.75);
+      const ph = rng()*6.283, wob = P.dwob*w*1.4, st = Math.max(.5, w*.22);
+      let ex = x0;
+      for (let t = -w*.5; t < len; t += st){
+        ex = x0 + Math.sin(t/(11*k) + ph)*wob*Math.max(0, t/len);
+        disc(a, W, H, ex, y0 + t, w*.5*(1 - .3*Math.max(0, t)/len), P.press);
+      }
+      disc(a, W, H, ex, y0 + len, w*.6, P.press);
+    }
+  }
+  return { a, f };
+}
+
+/* ---------- calcul ---------- */
+TOOL.compute = (W, H, P, cache) => {
+  const k = Math.max(W,H)/1000, N = W*H, sd = P.seed;
+  const memo = (key, fn) => { if (cache.has(key)) return cache.get(key); const v = fn(); cache.set(key, v); return v; };
+  const sk = `src|${P.bgmode}|${P.bgthr}|${P.margin}`;
+  const src = memo(sk, () => sourceStage(W, H, P));
+  const qk = `${sk}|q|${P.ncol}`;
+  const Q = memo(qk, () => quantize(src, P.ncol, N));
+  const F = {
+    mo: memo(`mo|${P.mscale}|${sd}`, () => field(W,H,k,{ scale:P.mscale, oct:3, seed:sd*7+1 })),
+    st: memo(`st|${P.sang}|${sd}`, () => field(W,H,k,{ scale:16, oct:2, seed:sd*7+2, aniso:8, ang:P.sang*Math.PI/180 })),
+  };
+  const surf = memo(`surf|${P.surf}|${P.sscale}`, () => surface(W, H, k, P));
+  const jet = `${P.soft}|${P.press}|${P.over}|${P.overA}|${P.mot}|${P.mscale}|${P.streak}|${P.sang}|${P.speck}|${P.spsize}|${P.drips}|${P.dlen}|${P.dwid}|${P.dwob}|${sd}`;
+  const layers = [];
+  const add = (key, maskFn, kind, idx) => {
+    const L = memo(`${key}|${jet}`, () => sprayLayer(maskFn(), W, H, k, P, F, sd*31 + idx, true));
+    layers.push({ a:L.a, f:L.f, kind, idx });
+  };
+  if (P.outline > 0) add(`${sk}|ol|${P.outline}`, () => {
+    const d = gblur(src.v, W, H, P.outline*k*.5), m = new Float32Array(N);
+    for (let i = 0; i < N; i++) m[i] = Math.max(src.v[i], ss(.03, .14, d[i]));
+    return m;
+  }, "out", 90);
+  Q.pal.forEach((_, c) => add(`${qk}|L${c}`, () => {
+    const m = new Float32Array(N); for (let i = 0; i < N; i++) if (Q.lab[i] === c) m[i] = src.v[i]; return m;
+  }, "pal", c));
+  if (P.inner) add(`${qk}|in|${P.innerw}`, () => {
+    const E = new Float32Array(N);
+    for (let y = 0; y < H-1; y++) for (let x = 0; x < W-1; x++){
+      const i = y*W+x; if (src.v[i] < .5) continue;
+      if ((Q.lab[i+1] !== Q.lab[i] && src.v[i+1] > .5) || (Q.lab[i+W] !== Q.lab[i] && src.v[i+W] > .5)) E[i] = 1;
+    }
+    const b = gblur(E, W, H, P.innerw*k*.45), m = new Float32Array(N);
+    for (let i = 0; i < N; i++) m[i] = ss(.06, .16, b[i]);
+    return m;
+  }, "out", 91);
+  // éclaboussures : grosses gouttes, de la couleur la plus proche
+  let splats = [];
+  if (P.splat > 0 && layers.length){
+    splats = memo(`spl|${P.splat}|${P.ssize}|${jet}|${P.ncol}|${P.outline}|${P.inner}|${sk}`, () => {
+      const rng = mulberry32(sd*13 + 9), out = []; let tries = 0;
+      while (out.length < P.splat && tries < P.splat*80){
+        tries++;
+        const x = Math.floor(rng()*W), y = Math.floor(rng()*H), i = y*W+x;
+        let best = -1, bf = 0, cov = 0;
+        layers.forEach((L, li) => { if (L.f[i] > bf){ bf = L.f[i]; best = li; } cov = Math.max(cov, L.a[i]); });
+        if (best < 0 || bf < .01 || bf > .45 || cov > .3) continue;
+        if (rng() > bf/.45 + .1) continue;
+        const r = Math.max(.7, P.ssize*k*(.25 + Math.pow(rng(), 2.5)*1.5));
+        out.push([best, x, y, r]);
+        if (rng() < .4){ const nb = 1 + Math.floor(rng()*3); for (let q = 0; q < nb; q++){ const an = rng()*6.283, dd = r*(1.6 + rng()*3); out.push([best, x + Math.cos(an)*dd, y + Math.sin(an)*dd, Math.max(.5, r*(.2 + rng()*.35))]); } }
+      }
+      return out;
+    });
+  }
+  return { W, H, k, src:src.cv, pal:Q.pal, layers, splats, surf };
+};
+
+/* ---------- couleurs de la palette ---------- */
+function palColor(i, pal, sat){
+  if (S.palOv[i]) return hex2rgb(S.palOv[i]);
+  const c = pal[i], L = .2126*c[0] + .7152*c[1] + .0722*c[2];
+  return c.map(x => clamp(L + (x - L)*(1 + sat), 0, 255));
+}
+const toHex = c => "#" + c.map(x => Math.round(x).toString(16).padStart(2, "0")).join("");
+TOOL.after = (res, P) => {
+  const sig = res.pal.map(toHex).join() + "|" + P.sat + "|" + JSON.stringify(S.palOv);
+  if (sig === S.palSig) return; S.palSig = sig;
+  $("pal").innerHTML = res.pal.map((_, i) => {
+    const hx = toHex(palColor(i, res.pal, P.sat));
+    return `<label class="chip${S.palOv[i] ? " mod" : ""}" style="--c:${hx}" title="${hx}"><input type="color" value="${hx}" data-i="${i}" aria-label="Couleur ${i+1}"></label>`;
+  }).join("");
+  $("btnPalReset").hidden = !Object.keys(S.palOv).length;
+};
+TOOL.init = () => {
+  $("pal").addEventListener("input", e => { const i = e.target.dataset.i; if (i === undefined) return; S.palOv[i] = e.target.value; e.target.parentNode.style.setProperty("--c", e.target.value); schedule(); });
+  $("btnPalReset").onclick = () => { S.palOv = {}; schedule(); };
+  $("ncol").addEventListener("input", () => { S.palOv = {}; });
+};
+
+/* ---------- rendu : support éclairé, couches posées l'une sur l'autre ---------- */
+TOOL.paint = (res, canvas, P) => {
+  const { W, H, k, layers, surf } = res, N = W*H, ctx = canvas.getContext("2d");
+  const tr = P.transp, bg = hex2rgb(P.bg), oc = hex2rgb(P.outc);
+  const mortar = bg.map((c, q) => mix(c, [208, 201, 190][q], .62));
+  const cols = layers.map(L => L.kind === "out" ? oc : palColor(L.idx, res.pal, P.sat));
+  const A = layers.map(L => L.a);
+  if (res.splats.length){                                  // on pose les éclaboussures dans leur couche
+    layers.forEach((L, li) => { A[li] = Float32Array.from(L.a); });
+    res.splats.forEach(([li, x, y, r]) => disc(A[li], W, H, x, y, r, P.press));
+  }
+  const img = ctx.createImageData(W, H), px = img.data, h = surf.h, g1 = P.rel*k*1.1, g2 = P.rel*.12;
+  const accK = P.acc*.85, nl = layers.length;
+  for (let y = 0; y < H; y++){
+    const y0 = y > 0 ? y-1 : y, y1 = y < H-1 ? y+1 : y;
+    for (let x = 0; x < W; x++){
+      const i = y*W+x, o = i*4;
+      const x0 = x > 0 ? x-1 : x, x1 = x < W-1 ? x+1 : x;
+      const sh = 1 + (h[y0*W+x0] - h[y1*W+x1])*g1 + (h[i] - .5)*g2;
+      const hold = 1 - accK*surf.hol[i];
+      let r, g, b, al;
+      if (tr){ r = g = b = 0; al = 0; }
+      else {
+        const t = surf.tint[i];
+        if (surf.mort){ const m = surf.mort[i]; r = mix(bg[0], mortar[0], m)*t; g = mix(bg[1], mortar[1], m)*t; b = mix(bg[2], mortar[2], m)*t; }
+        else { r = bg[0]*t; g = bg[1]*t; b = bg[2]*t; }
+        al = 1;
+      }
+      for (let l = 0; l < nl; l++){
+        const a = A[l][i]*hold; if (a <= .002) continue;
+        const c = cols[l];
+        if (tr){
+          const na = a + al*(1 - a);
+          r = (c[0]*a + r*al*(1 - a))/na; g = (c[1]*a + g*al*(1 - a))/na; b = (c[2]*a + b*al*(1 - a))/na; al = na;
+        } else { r += (c[0] - r)*a; g += (c[1] - g)*a; b += (c[2] - b)*a; }
+      }
+      const s2 = tr ? Math.min(1.06, sh) : sh;
+      px[o] = r*s2; px[o+1] = g*s2; px[o+2] = b*s2; px[o+3] = al*255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+};
+
+/* ---------- démo : lettres bulles à contour, posées sur une étoile ---------- */
+TOOL.demo = () => {
+  const c = document.createElement("canvas"); c.width = 1400; c.height = 950;
+  const x = c.getContext("2d");
+  x.lineJoin = "round"; x.lineWidth = 26; x.strokeStyle = "#111";
+  // étoile
+  x.beginPath();
+  for (let i = 0; i < 10; i++){ const r = i % 2 ? 150 : 330, a = -Math.PI/2 + i*Math.PI/5; x.lineTo(1040 + Math.cos(a)*r, 330 + Math.sin(a)*r); }
+  x.closePath(); x.stroke(); x.fillStyle = "#ffd23f"; x.fill();
+  x.beginPath(); x.arc(330, 300, 170, 0, Math.PI*2); x.stroke(); x.fillStyle = "#3cc46a"; x.fill();
+  x.font = '700 420px "Allo", system-ui, sans-serif'; x.textBaseline = "alphabetic";
+  const word = ["l","b","p"], fills = ["#2a3dff", "#ff4fa3", "#ff7a1a"];
+  let px = 260;
+  x.lineWidth = 34;
+  word.forEach((ch, i) => { x.strokeText(ch, px, 800); px += x.measureText(ch).width + 10; });
+  px = 260;
+  word.forEach((ch, i) => { x.fillStyle = fills[i]; x.fillText(ch, px, 800); px += x.measureText(ch).width + 10; });
+  return c;
+};
+
+/* ================= moteur commun : panneau, préréglages, aperçu, zoom, exports ================= */
+const GROUPS = TOOL.groups, ITEMS = GROUPS.flatMap(g => g.items.filter(i => i.id && i.type !== "hint")), FMT = ITEMS.concat(TOOL.statics || []);
+const DEF = {};                                   // valeur par défaut de chaque réglage
+
+function buildPanel(){
+  const dyn = $("dyn");
+  GROUPS.forEach((g, gi) => {
+    const sec = document.createElement("section"); sec.className = "grp";
+    sec.innerHTML = `<h2>${g.name}${g.nodice ? "" : `<button class="dice" data-g="${gi}" title="Randomiser ce groupe" aria-label="Randomiser ce groupe">${DICE}</button>`}</h2>`;
+    g.items.forEach(it => {
+      const d = document.createElement("div");
+      if (it.type === "select"){
+        d.className = "ctl wide";
+        d.innerHTML = `<label for="${it.id}">${it.label}</label><select id="${it.id}" data-p>${it.opts.map(([v,l]) => `<option value="${v}">${l}</option>`).join("")}</select>`;
+      } else if (it.type === "check"){
+        d.className = "ctl inline";
+        d.innerHTML = `<input type="checkbox" id="${it.id}" data-p><label for="${it.id}">${it.label}</label>`;
+      } else if (it.type === "hint"){
+        sec.insertAdjacentHTML("beforeend", `<p class="hint"${it.show ? ` data-show="${it.show}"` : ""}>${it.text}</p>`); return;
+      } else {
+        d.className = "ctl";
+        d.innerHTML = `<label for="${it.id}">${it.label}</label><span class="val" id="${it.id}V"></span>
+          <input type="range" id="${it.id}" min="${it.min}" max="${it.max}" step="${it.step}" data-p>`;
+      }
+      if (it.show) d.dataset.show = it.show;
+      sec.appendChild(d);
+    });
+    if (g.html) sec.insertAdjacentHTML("beforeend", g.html);
+    dyn.appendChild(sec);
+  });
+  dyn.addEventListener("click", e => {
+    const b = e.target.closest(".dice"); if (!b) return;
+    randomize(GROUPS[+b.dataset.g].items.filter(i => i.id));
+  });
+  ITEMS.forEach(it => { DEF[it.id] = it.val; setParam(it.id, it.val); });
+  (TOOL.statics || []).forEach(it => showVal(it.id));
+  document.querySelectorAll("[data-p]").forEach(el => { if (!(el.id in DEF)) DEF[el.id] = el.type === "checkbox" ? el.checked : el.value; });
+}
+function fmt(it, v){ return (it.dec ? (+v).toFixed(it.dec) : String(+v)) + (it.unit || ""); }
+function showVal(id){
+  const it = FMT.find(i => i.id === id), o = $(id + "V");
+  if (it && o) o.textContent = fmt(it, $(id).value);
+}
+function setParam(id, v){
+  const el = $(id); if (!el || v === undefined) return;
+  if (el.type === "checkbox") el.checked = !!v; else el.value = v;
+  showVal(id);
+}
+function params(){
+  const P = {};
+  document.querySelectorAll("[data-p]").forEach(el => {
+    P[el.id] = el.type === "checkbox" ? el.checked : (el.type === "range" || el.type === "number") ? +el.value : el.value;
+  });
+  P.seed = Math.max(1, Math.round(+$("seed").value) || 1);
+  return P;
+}
+function syncShow(){                              // réglages qui n'ont de sens que pour une option
+  document.querySelectorAll("[data-show]").forEach(d => {
+    const [id, vals] = d.dataset.show.split("="), el = $(id);
+    const v = el.type === "checkbox" ? String(el.checked) : el.value;
+    d.hidden = !vals.split("|").includes(v);
+  });
+}
+
+/* ---------- aléatoire ---------- */
+function randomize(items){
+  const r = Math.random;
+  items.forEach(it => {
+    if (!it.rnd) return;
+    if (it.type === "select"){ setParam(it.id, it.rnd[Math.floor(r()*it.rnd.length)]); return; }
+    if (it.type === "check"){ setParam(it.id, r() < it.rnd); return; }
+    const [a, b] = it.rnd;
+    let v = a + r()*(b-a);
+    if (it.zero && r() < it.zero) v = 0;
+    v = Math.round(v/it.step)*it.step;
+    setParam(it.id, +v.toFixed(4));
+  });
+  $("preset").value = ""; $("btnDelPreset").hidden = true;
+  schedule();
+}
+$("btnRandAll").onclick = () => { $("seed").value = 1 + Math.floor(Math.random()*99999); randomize(ITEMS); };
+$("btnSeed").onclick = () => { $("seed").value = 1 + Math.floor(Math.random()*99999); schedule(); };
+
+/* ---------- préréglages (intégrés + les vôtres, dans ce navigateur) ---------- */
+const KEY = "lbp-" + TOOL.slug + "-v1";
+let STORE = { presets:[] };
+try { const j = JSON.parse(localStorage.getItem(KEY)); if (j && Array.isArray(j.presets)) STORE = j; } catch {}
+const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(STORE)); } catch { LBP.toast("Stockage du navigateur plein"); } };
+function applyLook(L, full){
+  Object.keys(DEF).forEach(id => { if (L[id] !== undefined) setParam(id, L[id]); else if (full) setParam(id, DEF[id]); });
+  if (L.seed) $("seed").value = L.seed;
+  if (TOOL.onLook) TOOL.onLook(L);
+  schedule();
+}
+function renderPresets(){
+  const sel = $("preset"), cur = sel.value;
+  sel.innerHTML = '<option value="">Choisir un rendu…</option>';
+  const mk = (label, list, pre) => {
+    if (!list.length) return;
+    const g = document.createElement("optgroup"); g.label = label;
+    list.forEach(n => { const o = document.createElement("option"); o.value = pre + n; o.textContent = n; g.appendChild(o); });
+    sel.appendChild(g);
+  };
+  mk("mes rendus", STORE.presets.map(p => p.name), "u:");
+  mk("rendus intégrés", Object.keys(TOOL.presets), "");
+  if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+  $("btnDelPreset").hidden = !sel.value.startsWith("u:");
+}
+$("preset").onchange = e => {
+  const v = e.target.value;
+  $("btnDelPreset").hidden = !v.startsWith("u:");
+  if (v.startsWith("u:")){ const u = STORE.presets.find(x => x.name === v.slice(2)); if (u) applyLook(u.look, true); return; }
+  const p = TOOL.presets[v]; if (!p) return;
+  // un préréglage intégré touche aux effets, pas à la source ni à l'export
+  const keep = new Set(TOOL.keep || []);
+  Object.keys(DEF).forEach(id => { if (keep.has(id)) return; setParam(id, p[id] !== undefined ? p[id] : DEF[id]); });
+  if (TOOL.onLook) TOOL.onLook(p);
+  schedule();
+};
+$("btnSavePreset").onclick = () => {
+  const name = $("presetName").value.trim().replace(/\s+/g, " ").slice(0, 40);
+  if (!name){ $("presetName").focus(); LBP.toast("Donnez un nom au rendu"); return; }
+  const look = params(); if (TOOL.saveLook) TOOL.saveLook(look);
+  const i = STORE.presets.findIndex(p => p.name === name);
+  if (i >= 0) STORE.presets[i] = { name, look }; else STORE.presets.unshift({ name, look });
+  persist(); renderPresets(); $("preset").value = "u:" + name; $("btnDelPreset").hidden = false; $("presetName").value = "";
+  LBP.toast(i >= 0 ? `« ${name} » mis à jour` : `« ${name} » enregistré`);
+};
+$("presetName").addEventListener("keydown", e => { if (e.key === "Enter") $("btnSavePreset").click(); });
+$("btnDelPreset").onclick = () => {
+  const v = $("preset").value, b = $("btnDelPreset"); if (!v.startsWith("u:")) return;
+  if (b.dataset.confirm !== "1"){ b.dataset.confirm = "1"; b.textContent = "confirmer la suppression"; setTimeout(() => { b.dataset.confirm = ""; b.textContent = "supprimer ce rendu"; }, 3000); return; }
+  b.dataset.confirm = ""; b.textContent = "supprimer ce rendu";
+  STORE.presets = STORE.presets.filter(p => p.name !== v.slice(2));
+  persist(); $("preset").value = ""; renderPresets(); LBP.toast("Rendu supprimé");
+};
+
+/* ---------- aperçu ---------- */
+function sizeFor(L){
+  const iw = S.img.naturalWidth || S.img.width, ih = S.img.naturalHeight || S.img.height;
+  const mg = $("margin") ? +$("margin").value : 0, m = Math.round(L*mg/100), inner = L - 2*m;
+  return iw >= ih ? [L, Math.max(8, Math.round(inner*ih/iw) + 2*m)] : [Math.max(8, Math.round(inner*iw/ih) + 2*m), L];
+}
+let raf = 0;
+function schedule(){ cancelAnimationFrame(raf); raf = requestAnimationFrame(update); }
+function update(){
+  syncShow();
+  if (!S.img) return;
+  const [W, H] = sizeFor(+$("prev").value), key = `${W}x${H}|${S.imgId}`;
+  if (S.cacheKey !== key || S.cache.size > (TOOL.cacheMax || 60)){ S.cache.clear(); S.cacheKey = key; }
+  const t0 = performance.now(), P = params();
+  const res = TOOL.compute(W, H, P, S.cache);
+  const out = $("out"); out.width = W; out.height = H;
+  out.classList.toggle("tr", !!P.transp);
+  TOOL.paint(res, out, P);
+  S.last = res;
+  if (TOOL.after) TOOL.after(res, P);
+  $("stSize").textContent = `${W} × ${H} px`;
+  $("stTime").textContent = `${Math.round(performance.now()-t0)} ms`;
+}
+
+/* ---------- chargement ---------- */
+function setImage(img, name, thumb){
+  S.img = img; S.imgId++; S.name = name || "image";
+  if (TOOL.onImage) TOOL.onImage();
+  $("thumb").src = thumb || img.src; $("thumb").hidden = false; $("thumbEmpty").hidden = true;
+  $("srcMeta").textContent = `${S.name} · ${img.naturalWidth || img.width}×${img.naturalHeight || img.height} px`;
+  $("empty").hidden = true; $("frame").hidden = false;
+  zoomReset(); schedule();
+}
+async function loadFile(f){
+  if (!f) return;
+  const isSvg = f.type === "image/svg+xml" || /\.svg$/i.test(f.name);
+  if (!isSvg && !/^image\//.test(f.type)){ LBP.toast("Format non reconnu"); return; }
+  let url;
+  if (isSvg){
+    try {
+      const doc = new DOMParser().parseFromString(await f.text(), "image/svg+xml"), svg = doc.documentElement;
+      if (svg.nodeName.toLowerCase() !== "svg") throw 0;
+      let w = parseFloat(svg.getAttribute("width")), h = parseFloat(svg.getAttribute("height"));
+      const vb = svg.getAttribute("viewBox");
+      if (vb){ const p = vb.trim().split(/[\s,]+/).map(Number); if (!(w > 0 && h > 0) || /%/.test(svg.getAttribute("width")||"")){ w = p[2]; h = p[3]; } }
+      if (!(w > 0 && h > 0)) w = h = 1000;
+      if (!vb) svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+      const sc = 4400 / Math.max(w, h);            // net jusqu'à l'export 4000 px
+      svg.setAttribute("width", w*sc); svg.setAttribute("height", h*sc);
+      url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type:"image/svg+xml" }));
+    } catch { LBP.toast("SVG illisible"); return; }
+  } else url = URL.createObjectURL(f);
+  const img = new Image();
+  img.onload = () => setImage(img, f.name);
+  img.onerror = () => LBP.toast("Impossible de lire ce fichier");
+  img.src = url;
+}
+async function runDemo(){
+  try { await document.fonts.load('600 200px "Allo"'); await document.fonts.load('italic 58px "Piazzolla"'); } catch {}
+  const c = TOOL.demo(), img = new Image();
+  img.onload = () => setImage(img, "demo.png");
+  img.src = c.toDataURL();
+}
+
+/* ---------- zoom : molette / pincement, glisser, double-clic, + − 0 ---------- */
+const Z = { z:1, tx:0, ty:0 };
+const stageEl = $("view"), frameEl = $("frame");
+const fitTo100 = () => { const o = $("out"); return o.clientWidth ? o.width / o.clientWidth : 1; };
+function zoomApply(){
+  frameEl.style.transform = Z.z === 1 && !Z.tx && !Z.ty ? "" : `translate(${Z.tx}px, ${Z.ty}px) scale(${Z.z})`;
+  stageEl.classList.toggle("zoomed", Z.z > 1.001);
+  const r = Z.z / fitTo100();
+  $("out").classList.toggle("px", r > 1.5);
+  $("btnZoom").dataset.label = Z.z <= 1.001 ? "Zoom : ajusté" : `Zoom : ${Math.round(r*100)} %`;
+}
+function zoomReset(){ Z.z = 1; Z.tx = Z.ty = 0; zoomApply(); }
+function zoomAt(nz, sx, sy){
+  nz = Math.min(Math.max(nz, 1), 12 * fitTo100());
+  if (nz <= 1.001){ zoomReset(); return; }
+  const rc = frameEl.getBoundingClientRect();
+  if (sx === undefined){ sx = rc.left + rc.width/2; sy = rc.top + rc.height/2; }
+  const cx = rc.left + rc.width/2, cy = rc.top + rc.height/2, f = 1 - nz / Z.z;
+  Z.tx += (sx - cx) * f; Z.ty += (sy - cy) * f; Z.z = nz;
+  zoomApply();
+}
+$("btnZoom").onclick = () => {
+  if (!S.img) return;
+  const one = fitTo100(), steps = [1, one, one*2].filter((v, i, a) => i === 0 || v > a[i-1] * 1.05);
+  const i = steps.findIndex(v => Math.abs(v - Z.z) < .02), nz = steps[(i + 1) % steps.length];
+  if (nz === 1) zoomReset(); else zoomAt(nz);
+};
+stageEl.addEventListener("wheel", e => {
+  if (!S.img || frameEl.hidden) return;
+  e.preventDefault();
+  zoomAt(Z.z * Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0025)), e.clientX, e.clientY);
+}, { passive:false });
+stageEl.addEventListener("dblclick", e => {
+  if (!S.img) return;
+  if (Z.z > 1.001) zoomReset(); else zoomAt(Math.max(2, fitTo100()), e.clientX, e.clientY);
+});
+const ptrs = new Map(); let drag = null;
+stageEl.addEventListener("pointerdown", e => {
+  if (!S.img || e.target.closest("button, .empty")) return;
+  ptrs.set(e.pointerId, { x:e.clientX, y:e.clientY });
+  if (ptrs.size === 2){ const [a, b] = [...ptrs.values()]; drag = { pinch:Math.hypot(a.x-b.x, a.y-b.y), z:Z.z }; }
+  else if (Z.z > 1.001){ drag = { x:e.clientX, y:e.clientY, tx:Z.tx, ty:Z.ty }; stageEl.classList.add("grabbing"); }
+  if (drag){ frameEl.classList.add("dragging"); stageEl.setPointerCapture(e.pointerId); }
+});
+stageEl.addEventListener("pointermove", e => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, { x:e.clientX, y:e.clientY });
+  if (!drag) return;
+  if (drag.pinch && ptrs.size === 2){
+    const [a, b] = [...ptrs.values()];
+    zoomAt(drag.z * Math.hypot(a.x-b.x, a.y-b.y) / drag.pinch, (a.x+b.x)/2, (a.y+b.y)/2);
+  } else if (!drag.pinch){ Z.tx = drag.tx + e.clientX - drag.x; Z.ty = drag.ty + e.clientY - drag.y; zoomApply(); }
+});
+const endPtr = e => { ptrs.delete(e.pointerId); if (!ptrs.size){ drag = null; frameEl.classList.remove("dragging"); stageEl.classList.remove("grabbing"); } };
+["pointerup","pointercancel"].forEach(ev => stageEl.addEventListener(ev, endPtr));
+window.addEventListener("keydown", e => {
+  if (!S.img || e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = e.target; if (t && (t.tagName === "INPUT" && /^(text|number)$/.test(t.type) || t.tagName === "TEXTAREA")) return;
+  if (e.key === "+" || e.key === "=") zoomAt(Z.z * 1.5);
+  else if (e.key === "-") zoomAt(Z.z / 1.5);
+  else if (e.key === "0") zoomReset();
+});
+
+/* ---------- exports ---------- */
+const baseName = () => (S.name || TOOL.slug).replace(/\.[^.]+$/, "").replace(/[^\w\-]+/g, "_").slice(0, 40) || TOOL.slug;
+function renderAt(L){
+  const [W, H] = sizeFor(L), P = params();
+  const res = TOOL.compute(W, H, P, new Map(), true);
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  TOOL.paint(res, c, P);
+  return { c, res, P, W, H };
+}
+function makePng(){
+  return new Promise((ok, ko) => {
+    LBP.busy(true, "Calcul de l'export…");
+    setTimeout(() => {
+      try {
+        const { c, W, H } = renderAt(+$("expRes").value);
+        c.toBlob(b => { LBP.busy(false); b ? ok(Object.assign(b, { W, H })) : ko(); }, "image/png");
+      } catch (e) { LBP.busy(false); LBP.toast("Mémoire insuffisante : baissez la taille de l'export"); ko(e); }
+    }, 40);
+  });
+}
+$("btnPng").onclick = () => {
+  if (!S.img){ LBP.toast("Importez d'abord une image"); return; }
+  makePng().then(b => LBP.download(b, `${baseName()}-${TOOL.slug}-${b.W}x${b.H}.png`), () => {});
+};
+function makeSvg(){
+  return new Promise((ok, ko) => {
+    LBP.busy(true, "Vectorisation…");
+    setTimeout(() => {
+      try { const [W, H] = sizeFor(+$("expRes").value); const r = TOOL.svg(W, H, params()); LBP.busy(false); ok(r); }
+      catch (e) { LBP.busy(false); LBP.toast("Trop lourd : baissez la taille de l'export"); ko(e); }
+    }, 40);
+  });
+}
+if ($("btnSvg")) $("btnSvg").onclick = () => {
+  if (!S.img){ LBP.toast("Importez d'abord une image"); return; }
+  makeSvg().then(r => { LBP.download(new Blob([r.svg], { type:"image/svg+xml" }), `${baseName()}-${TOOL.slug}.svg`); LBP.toast(r.msg); }, () => {});
+};
+$("btnCopy").onclick = () => {
+  if (!S.img){ LBP.toast("Importez d'abord une image"); return; }
+  if (TOOL.svg && S.copyMode === "svg"){
+    const p = makeSvg();
+    LBP.copy({ "text/plain": p.then(r => new Blob([r.svg], { type:"text/plain" })),
+               "image/svg+xml": p.then(r => new Blob([r.svg], { type:"image/svg+xml" })) }, "Vecteur copié : ⌘V dans Illustrator");
+  } else LBP.copy({ "image/png": makePng() }, "Image copiée : ⌘V dans Illustrator");
+};
+
+/* ---------- original (maintenir) ---------- */
+const orig = $("btnOrig");
+const showOrig = on => {
+  if (!S.img || !S.last) return;
+  if (!on){ schedule(); return; }
+  const c = $("out"), ctx = c.getContext("2d");
+  const { cv } = sourceCanvas(c.width, c.height, $("margin") ? +$("margin").value : 0);
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (TOOL.origBg){ ctx.fillStyle = TOOL.origBg(); ctx.fillRect(0, 0, c.width, c.height); }
+  ctx.drawImage(cv, 0, 0);
+};
+orig.addEventListener("pointerdown", e => { e.preventDefault(); showOrig(true); });
+["pointerup","pointerleave","pointercancel"].forEach(ev => orig.addEventListener(ev, () => showOrig(false)));
+
+/* ---------- liaisons ---------- */
+buildPanel();
+document.querySelector(".panel").addEventListener("input", e => {
+  if (e.target.matches("[data-p]")){ showVal(e.target.id); if (e.target.closest("#dyn")){ $("preset").value = ""; $("btnDelPreset").hidden = true; } }
+  if (e.target.matches("[data-p], #seed")) schedule();
+});
+$("prev").addEventListener("input", schedule);
+$("expRes").addEventListener("change", () => { $("stWarn").textContent = +$("expRes").value >= 4000 ? "Export 4000 px : lent et gourmand en mémoire." : ""; });
+const pick = () => $("file").click();
+$("btnPick").onclick = $("btnPick2").onclick = pick;
+$("btnDemo").onclick = runDemo;
+$("file").onchange = e => { loadFile(e.target.files[0]); e.target.value = ""; };
+document.addEventListener("DOMContentLoaded", () => {
+  if ($("copySeg")) LBP.seg($("copySeg"), v => { S.copyMode = v; });
+  LBP.onFile(loadFile, { label:"Déposez le fichier" });
+  $("btnPaste").onclick = () => LBP.pasteFromClipboard(loadFile);
+});
+renderPresets();
+if (TOOL.init) TOOL.init();
+update();
+
+})();
+</script>
+</body>
+</html>
