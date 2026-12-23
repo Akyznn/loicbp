@@ -51,11 +51,13 @@ form .btn{margin-top:12px}
 .head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px}
 #net{font-size:14px;font-style:italic}
 ol{list-style:none}
-li{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.scores{margin-top:18px;padding:12px 14px 4px}
+#board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}
+li{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line);line-height:1.2}
 li .who{flex:1;min-width:0;overflow-wrap:anywhere}
 li .who b{font-weight:600}
-li small{display:block;font-size:14px}
-.pts{font-size:26px;line-height:1}
+li small{display:block;font-size:13px}
+.pts{font-size:24px;line-height:1}
 li.me .pts{background:var(--blue);color:#fff;border-radius:4px;padding:3px 8px 5px}
 .rules{margin-top:18px;font-size:15px}
 dialog{width:min(460px,calc(100vw - 24px));margin:12vh auto auto;border:1px solid var(--line);border-radius:8px;padding:16px;background:var(--a);color:var(--ink)}
@@ -64,6 +66,12 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
 .row span{flex:1;font-size:14px}
 .toast{position:fixed;left:50%;top:14px;z-index:9;max-width:calc(100vw - 28px);transform:translate(-50%,-90px);font-size:16px;line-height:1.15;color:#fff;background:var(--blue);border-radius:4px;padding:11px 14px 12px;transition:transform .25s cubic-bezier(.23,1,.32,1)}
 .toast.on{transform:translate(-50%,0)}
+@media (min-width:900px){
+  main:has(#game:not([hidden])){max-width:900px}
+  #game{display:grid;grid-template-columns:minmax(0,540px) minmax(0,1fr);gap:0 28px;align-items:start}
+  .play{grid-area:1/1}.scores{grid-area:1/2;margin-top:56px}
+  #board{grid-template-columns:1fr}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -81,14 +89,16 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
   </section>
 
   <section id="game" hidden>
+    <div class="card scores">
+      <div class="head"><h2>les participants</h2><span id="net" role="status"></span></div>
+      <ol id="board"></ol>
+    </div>
+    <div class="play">
     <p class="intro" id="intro"></p>
     <div id="grid" role="group" aria-label="votre grille"></div>
     <div class="bar"><p id="state"></p><button class="btn" id="lock">valider ma grille</button><button class="btn ghost" id="unlock">modifier ma grille</button></div>
-    <div class="card">
-      <div class="head"><h2>les scores</h2><span id="net" role="status"></span></div>
-      <ol id="board"></ol>
-    </div>
     <p class="rules">1 point par case cochée, 3 points de bonus par ligne, colonne ou diagonale complète. votre grille est enregistrée sur ce téléphone : revenez toujours avec le même navigateur, hors navigation privée.</p>
+    </div>
   </section>
 </main>
 
@@ -206,7 +216,7 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
       const li=document.createElement('li'),w=document.createElement('div'),b=document.createElement('b'),s=document.createElement('small'),q=document.createElement('span');
       if(p.me) li.className='me';
       w.className='who'; b.textContent=p.n+(p.me?' (vous)':'');
-      s.textContent=p.r?p.c+(p.c>1?' cases, ':' case, ')+p.l+(p.l>1?' lignes':' ligne'):'prépare sa grille ('+p.f+' / 16)';
+      s.textContent=p.r?p.c+(p.c>1?' cases, ':' case, ')+p.l+(p.l>1?' lignes':' ligne'):'écrit… '+p.f+' / 16';
       q.className='pts'; q.textContent=p.p;
       w.append(b,s); li.append(w,q); return li;
     }));
