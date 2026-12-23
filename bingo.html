@@ -129,7 +129,23 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
     try{localStorage.setItem(key,JSON.stringify(me));localStorage.setItem(key+'-scores',JSON.stringify(peers));}
     catch(e){toast("enregistrement impossible : quittez la navigation privée");}
   }
-  function toast(m){$('toast').textContent=m;$('toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>$('toast').classList.remove('on'),3500);}
+  function toast(m){$('toast').textContent=m;$('toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>{$('toast').classList.remove('on');toastT=setTimeout(()=>{toastT=0;nextNews();},300);},3200);}
+  // Nouvelles des autres joueurs : l'une après l'autre, en attente tant que la page n'est pas à l'écran
+  const news=new Map();
+  function nextNews(){
+    if(toastT||document.hidden||!news.size) return;
+    const [id,f]=news.entries().next().value; news.delete(id); toast(f());
+  }
+  function tell(id,old,s){
+    if(s.r&&s.c>old.c){
+      const from=news.has(id)?news.get(id).from:old;
+      const f=()=>{const n=s.c-from.c,l=s.l-from.l;
+        return s.n+' : '+(l>0?'bingo ! ':'')+(n>1?n+' cases cochées':'une case cochée')+' ('+s.p+(s.p>1?' points)':' point)');};
+      f.from=from; news.set(id,f);
+    }else if(s.r&&!old.r){const f=()=>s.n+' : grille validée';f.from=s;news.set(id,f);}
+    else if(s.c<old.c) news.delete(id);
+    nextNews();
+  }
   const newId=()=>Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>b.toString(16).padStart(2,'0')).join('');
   const full=()=>me.cells.filter(Boolean).length;
   const done=()=>LINES.filter(l=>l.every(i=>me.on[i]));
@@ -205,10 +221,11 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
     s.p=s.c+s.l*BONUS;
     const old=peers[d.i]; if(old&&old.t>=s.t) return;
     peers[d.i]=s; save(); board();
-    if(old&&s.l>old.l&&Date.now()-s.t<60000) toast(s.n+' fait bingo !');
+    if(old) tell(d.i,old,s);
   }
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden||!links) return;
+    nextNews();
     links.forEach(c=>{if(!c.connected)c.reconnect();}); post(1500);
   });
 
