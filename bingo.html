@@ -10,8 +10,8 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>lbp — bingo de noël</title>
 <!-- Page cachée, temporaire (noël 2026). Pas d'analytics ici : l'adresse contient le code de la partie.
-     Le contenu des cases reste dans le navigateur de chaque joueur (localStorage).
-     Seuls prénom, score, nombre de lignes et état de la grille sont partagés, chiffrés avec le code
+     Le texte d'une case reste dans le navigateur du joueur (localStorage) tant qu'elle n'est pas cochée.
+     Prénom, score, état de la grille et texte des cases cochées sont partagés, chiffrés avec le code
      de la partie, via deux relais MQTT publics (l'un secourt l'autre). -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -65,7 +65,7 @@ dialog{width:min(460px,calc(100vw - 24px));margin:12vh auto auto;border:1px soli
 dialog::backdrop{background:rgba(15,15,15,.35)}
 .row{display:flex;gap:8px;align-items:center;margin-top:12px}
 .row span{flex:1;font-size:14px}
-.toast{position:fixed;left:50%;top:14px;z-index:9;max-width:calc(100vw - 28px);transform:translate(-50%,-90px);font-size:16px;line-height:1.15;color:#fff;background:var(--blue);border-radius:4px;padding:11px 14px 12px;transition:transform .25s cubic-bezier(.23,1,.32,1)}
+.toast{position:fixed;left:50%;top:14px;z-index:9;width:max-content;max-width:calc(100vw - 28px);transform:translate(-50%,calc(-100% - 30px));font-size:16px;line-height:1.15;color:#fff;background:var(--blue);border-radius:4px;padding:11px 14px 12px;transition:transform .25s cubic-bezier(.23,1,.32,1)}
 .toast.on{transform:translate(-50%,0)}
 @media (min-width:900px){
   main:has(#game:not([hidden])){max-width:900px}
@@ -81,7 +81,7 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
   <h1>bingo de noël</h1>
 
   <section id="join" hidden>
-    <p class="intro">chacun écrit sa grille en secret, puis coche au fil du réveillon. les autres ne voient que votre score.</p>
+    <p class="intro">chacun écrit sa grille en secret, puis coche au fil du réveillon. les autres découvrent une case seulement quand vous la cochez.</p>
     <form class="card" id="joinForm">
       <div id="codeBox"><label for="code">code de la partie</label><input id="code" autocomplete="off" autocapitalize="none" maxlength="24" style="margin-bottom:14px"></div>
       <label for="name">votre prénom</label><input id="name" autocomplete="given-name" maxlength="20" required>
@@ -129,18 +129,21 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
     try{localStorage.setItem(key,JSON.stringify(me));localStorage.setItem(key+'-scores',JSON.stringify(peers));}
     catch(e){toast("enregistrement impossible : quittez la navigation privée");}
   }
-  function toast(m){$('toast').textContent=m;$('toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>{$('toast').classList.remove('on');toastT=setTimeout(()=>{toastT=0;nextNews();},300);},3200);}
+  function toast(m,ms){$('toast').textContent=m;$('toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>{$('toast').classList.remove('on');toastT=setTimeout(()=>{toastT=0;nextNews();},300);},ms||3200);}
   // Nouvelles des autres joueurs : l'une après l'autre, en attente tant que la page n'est pas à l'écran
   const news=new Map();
   function nextNews(){
     if(toastT||document.hidden||!news.size) return;
-    const [id,f]=news.entries().next().value; news.delete(id); toast(f());
+    const [id,f]=news.entries().next().value; news.delete(id); toast(f(),5000);
   }
   function tell(id,old,s){
     if(s.r&&s.c>old.c){
       const from=news.has(id)?news.get(id).from:old;
-      const f=()=>{const n=s.c-from.c,l=s.l-from.l;
-        return s.n+' : '+(l>0?'bingo ! ':'')+(n>1?n+' cases cochées':'une case cochée')+' ('+s.p+(s.p>1?' points)':' point)');};
+      const f=()=>{
+        const seen=(from.o||[]).slice(), fresh=s.o.filter(x=>{const k=seen.indexOf(x);if(k<0)return true;seen.splice(k,1);return false;});
+        const more=fresh.length-3, verb=/&|\+|,| et /i.test(s.n)?' ont validé ':' a validé ';
+        return (s.l>from.l?'bingo ! ':'')+s.n+verb+fresh.slice(0,3).map(x=>'« '+x+' »').join(', ')+(more>0?' et '+more+(more>1?' autres cases':' autre case'):'');
+      };
       f.from=from; news.set(id,f);
     }else if(s.r&&!old.r){const f=()=>s.n+' : grille validée';f.from=s;news.set(id,f);}
     else if(s.c<old.c) news.delete(id);
@@ -151,7 +154,7 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
   const done=()=>LINES.filter(l=>l.every(i=>me.on[i]));
   function mine(){
     const l=done().length,c=me.on.filter(Boolean).length;
-    return {i:me.id,n:me.name,p:c+l*BONUS,c,l,f:full(),r:me.locked?1:0};
+    return {i:me.id,n:me.name,p:c+l*BONUS,c,l,f:full(),r:me.locked?1:0,o:me.cells.filter((t,i)=>me.on[i])};
   }
 
   /* ── démarrage ── */
@@ -176,7 +179,7 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
   };
   addEventListener('hashchange',()=>{if(clean(location.hash.slice(1))!==code)location.reload();});
 
-  /* ── scores partagés : jamais le texte des cases ── */
+  /* ── partage : scores et texte des cases cochées, jamais celui des autres cases ── */
   const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
   const sha=t=>crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));
   async function seal(o){
@@ -217,7 +220,7 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
     if(!d||typeof d.i!=='string'||!/^[0-9a-f]{12}$/.test(d.i)) return;
     if(d.i===me.id){if(d.t>=sent){clearTimeout(late);net(true);}return;}      // notre score est bien revenu du relais
     const num=(v,max)=>Math.max(0,Math.min(max,Math.floor(Number(v))||0));
-    const s={n:String(d.n||'?').slice(0,20),l:num(d.l,10),c:num(d.c,16),f:num(d.f,16),r:d.r?1:0,t:Number(d.t)||0};
+    const s={n:String(d.n||'?').slice(0,20),l:num(d.l,10),c:num(d.c,16),f:num(d.f,16),r:d.r?1:0,t:Number(d.t)||0,o:(Array.isArray(d.o)?d.o:[]).slice(0,16).map(x=>String(x).slice(0,60))};
     s.p=s.c+s.l*BONUS;
     const old=peers[d.i]; if(old&&old.t>=s.t) return;
     peers[d.i]=s; save(); board();
@@ -261,7 +264,7 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
   function tap(i){
     if(!me.locked) return open(i);
     const before=done().length; me.on[i]=!me.on[i];
-    save(); render(); post(1500);
+    save(); render(); post(4000);   // 4 s pour rattraper une case touchée par erreur
     if(done().length>before) toast('bingo ! + '+BONUS*(done().length-before)+' points');
   }
   $('lock').onclick=()=>{if(full()<CELLS)return;me.locked=true;save();render();post();toast("grille validée, c'est parti");scrollTo(0,0);};
