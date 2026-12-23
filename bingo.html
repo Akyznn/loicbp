@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<title>lbp — bingo de noël</title>
+<!-- Page cachée, temporaire (noël 2026). Pas d'analytics ici : l'adresse contient le code de la partie.
+     Le contenu des cases reste dans le navigateur de chaque joueur (localStorage).
+     Seuls prénom, score, nombre de lignes et état de la grille passent par ntfy.sh. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Piazzolla:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+@font-face{font-family:'Allo';src:url('/assets/fonts/AlloVariable.woff2') format('woff2');font-weight:100 900;font-display:swap}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--ink:#0f0f0f;--blue:#2A3DFF;--a:#fdfdfd;--b:#efefef;--line:rgba(15,15,15,.16);color-scheme:light}
+[hidden]{display:none!important}
+::selection{background:var(--blue);color:#fff}
+body{min-height:100vh;color:var(--ink);font:16px/1.45 'Piazzolla',Georgia,serif;-webkit-font-smoothing:antialiased;
+  background:conic-gradient(var(--b) 25%,var(--a) 0 50%,var(--b) 0 75%,var(--a) 0) 0 0/22px 22px}
+main{max-width:540px;margin:0 auto;padding:28px 14px 60px}
+h1,h2,.btn,.pts,.toast{font-family:'Allo',sans-serif;font-weight:700;font-variation-settings:'ROND' 20;letter-spacing:-.03em}
+h1{font-size:clamp(40px,12vw,60px);line-height:.95}
+h2{font-size:20px;line-height:1.1}
+.intro{margin:10px 0 20px}
+.card{background:var(--a);border:1px solid var(--line);border-radius:6px;padding:16px}
+.btn{font-size:16px;line-height:1;color:#fff;background:var(--blue);border:0;border-radius:4px;padding:14px 16px 15px;cursor:pointer;
+  box-shadow:inset 0 0 0 1.5px var(--blue)}
+.btn.ghost{background:var(--a);color:var(--blue)}
+.btn:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+label{display:block;margin-bottom:6px}
+input,textarea{width:100%;font:17px/1.35 'Piazzolla',Georgia,serif;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:4px;padding:11px 12px;resize:none}
+input:focus,textarea:focus{outline:2px solid var(--blue);outline-offset:-1px}
+form .btn{margin-top:12px}
+#grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.cell{aspect-ratio:1;min-width:0;overflow:hidden;display:flex;align-items:center;justify-content:center;text-align:center;padding:4px;
+  font:600 clamp(11px,3.1vw,15px)/1.12 'Piazzolla',Georgia,serif;color:var(--ink);background:var(--a);border:1px solid var(--line);border-radius:4px;cursor:pointer;
+  overflow-wrap:anywhere;hyphens:auto;-webkit-hyphens:auto;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:background-color .12s,color .12s}
+.cell.long{font-size:clamp(9.5px,2.6vw,13px)}
+.cell.empty{border-style:dashed;border-color:rgba(15,15,15,.35);color:var(--blue);font-size:22px}
+.cell[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#fff}
+.cell.line{box-shadow:inset 0 0 0 2px var(--blue),inset 0 0 0 4px #fff}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:14px 0 28px}
+.bar p{flex:1 1 170px}
+.head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:8px}
+#net{font-size:14px;font-style:italic}
+ol{list-style:none}
+li{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+li .who{flex:1;min-width:0;overflow-wrap:anywhere}
+li .who b{font-weight:600}
+li small{display:block;font-size:14px}
+.pts{font-size:26px;line-height:1}
+li.me .pts{background:var(--blue);color:#fff;border-radius:4px;padding:3px 8px 5px}
+.rules{margin-top:18px;font-size:15px}
+dialog{width:min(460px,calc(100vw - 24px));margin:12vh auto auto;border:1px solid var(--line);border-radius:8px;padding:16px;background:var(--a);color:var(--ink)}
+dialog::backdrop{background:rgba(15,15,15,.35)}
+.row{display:flex;gap:8px;align-items:center;margin-top:12px}
+.row span{flex:1;font-size:14px}
+.toast{position:fixed;left:50%;top:14px;z-index:9;max-width:calc(100vw - 28px);transform:translate(-50%,-90px);font-size:16px;line-height:1.15;color:#fff;background:var(--blue);border-radius:4px;padding:11px 14px 12px;transition:transform .25s cubic-bezier(.23,1,.32,1)}
+.toast.on{transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <h1>bingo de noël</h1>
+
+  <section id="join" hidden>
+    <p class="intro">chacun écrit sa grille en secret, puis coche au fil du réveillon. les autres ne voient que votre score.</p>
+    <form class="card" id="joinForm">
+      <div id="codeBox"><label for="code">code de la partie</label><input id="code" autocomplete="off" autocapitalize="none" maxlength="24" style="margin-bottom:14px"></div>
+      <label for="name">votre prénom</label><input id="name" autocomplete="given-name" maxlength="20" required>
+      <button class="btn">entrer dans la partie</button>
+    </form>
+  </section>
+
+  <section id="game" hidden>
+    <p class="intro" id="intro"></p>
+    <div id="grid" role="group" aria-label="votre grille"></div>
+    <div class="bar"><p id="state"></p><button class="btn" id="lock">valider ma grille</button><button class="btn ghost" id="unlock">modifier ma grille</button></div>
+    <div class="card">
+      <div class="head"><h2>les scores</h2><span id="net" role="status"></span></div>
+      <ol id="board"></ol>
+    </div>
+    <p class="rules">1 point par case cochée, 3 points de bonus par ligne, colonne ou diagonale complète. votre grille est enregistrée sur ce téléphone : revenez toujours avec le même navigateur, hors navigation privée.</p>
+  </section>
+</main>
+
+<dialog id="edit" aria-labelledby="editL"><form id="editForm">
+  <label id="editL" for="txt"></label>
+  <textarea id="txt" rows="3" maxlength="60" enterkeyhint="next" placeholder="ex. : quelqu'un reprend trois fois de la bûche"></textarea>
+  <div class="row"><span id="count"></span><button type="button" class="btn ghost" id="close">fermer</button><button class="btn" id="next">suivante</button></div>
+</form></dialog>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function(){
+  'use strict';
+  const RELAY='https://ntfy.sh/', N=4, CELLS=N*N, BONUS=3;
+  const $=id=>document.getElementById(id);
+  const LINES=[];
+  for(let i=0;i<N;i++){LINES.push([0,1,2,3].map(k=>i*N+k));LINES.push([0,1,2,3].map(k=>k*N+i));}
+  LINES.push([0,5,10,15],[3,6,9,12]);
+
+  const clean=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,24);
+  let code=clean(location.hash.slice(1)), key, me, peers, es, cur=0, timer, retry, lastPost=0, toastT;
+
+  const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
+  function save(){
+    try{localStorage.setItem(key,JSON.stringify(me));localStorage.setItem(key+'-scores',JSON.stringify(peers));}
+    catch(e){toast("enregistrement impossible : quittez la navigation privée");}
+  }
+  function toast(m){$('toast').textContent=m;$('toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>$('toast').classList.remove('on'),3500);}
+  const newId=()=>Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>b.toString(16).padStart(2,'0')).join('');
+  const full=()=>me.cells.filter(Boolean).length;
+  const done=()=>LINES.filter(l=>l.every(i=>me.on[i]));
+  function mine(){
+    const l=done().length,c=me.on.filter(Boolean).length;
+    return {i:me.id,n:me.name,p:c+l*BONUS,c,l,f:full(),r:me.locked?1:0};
+  }
+
+  /* ── démarrage ── */
+  function start(){
+    if(code.length<6) return showJoin();
+    key='lbp-bingo-'+code; me=load(key,null); peers=load(key+'-scores',{});
+    if(!me) return showJoin();
+    $('join').hidden=true; $('game').hidden=false;
+    render(); listen(); post();
+  }
+  function showJoin(){$('join').hidden=false;$('game').hidden=true;$('codeBox').hidden=code.length>=6;}
+  $('joinForm').onsubmit=e=>{
+    e.preventDefault();
+    if(code.length<6) code=clean($('code').value);
+    const name=$('name').value.trim();
+    if(code.length<6){toast('ce code est trop court : vérifiez le lien reçu');return;}
+    if(!name) return;
+    history.replaceState(null,'','#'+code);
+    key='lbp-bingo-'+code; peers={};
+    me=load(key,null)||{id:newId(),name,cells:Array(CELLS).fill(''),on:Array(CELLS).fill(false),locked:false};
+    save(); start();
+  };
+  addEventListener('hashchange',()=>{if(clean(location.hash.slice(1))!==code)location.reload();});
+
+  /* ── scores partagés : jamais le texte des cases ── */
+  function post(delay){
+    clearTimeout(timer);
+    timer=setTimeout(async()=>{
+      try{
+        const r=await fetch(RELAY+'lbp-bingo-'+code,{method:'POST',body:JSON.stringify(mine())});
+        if(!r.ok) throw 0;
+        lastPost=Date.now(); net(true);
+      }catch(e){ net(false); post(20000); }
+    },delay||0);
+  }
+  function net(ok){$('net').textContent=ok?'à jour':'hors ligne, nouvel essai…';}
+  function listen(){
+    if(es) es.close(); clearTimeout(retry);
+    es=new EventSource(RELAY+'lbp-bingo-'+code+'/sse?since=12h');
+    es.onopen=()=>net(true);
+    es.onmessage=ev=>{
+      let d,m; try{m=JSON.parse(ev.data);d=JSON.parse(m.message);}catch(e){return;}
+      if(!d||typeof d.i!=='string'||!/^[0-9a-f]{12}$/.test(d.i)||d.i===me.id) return;
+      const num=(v,max)=>Math.max(0,Math.min(max,Math.floor(Number(v))||0));
+      const s={n:String(d.n||'?').slice(0,20),l:num(d.l,10),c:num(d.c,16),f:num(d.f,16),r:d.r?1:0,t:Number(m.time)||0};
+      s.p=s.c+s.l*BONUS;
+      const old=peers[d.i]; if(old&&old.t>s.t) return;
+      peers[d.i]=s; save(); board();
+      if(Date.now()/1000-s.t<60&&old&&s.l>old.l) toast(s.n+' fait bingo !');
+    };
+    es.onerror=()=>{net(false);if(es.readyState===2){clearTimeout(retry);retry=setTimeout(listen,20000);}};
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden||!me) return;
+    if(!es||es.readyState!==1) listen();
+    if(Date.now()-lastPost>36e5) post();
+  });
+  addEventListener('online',()=>{if(me&&es){listen();post();}});
+
+  /* ── affichage ── */
+  function render(){
+    const inLine=new Set(done().flat()), g=$('grid'), f=full();
+    if(!g.children.length) for(let i=0;i<CELLS;i++){const b=document.createElement('button');b.type='button';b.lang='fr';b.onclick=()=>tap(i);g.append(b);}
+    [...g.children].forEach((b,i)=>{
+      const t=me.cells[i];
+      b.textContent=t||'+';
+      b.className='cell'+(t?'':' empty')+(t.length>32?' long':'')+(inLine.has(i)?' line':'');
+      if(me.locked) b.setAttribute('aria-pressed',!!me.on[i]); else b.removeAttribute('aria-pressed');
+      b.setAttribute('aria-label',t||'case '+(i+1)+' vide');
+    });
+    $('intro').textContent=me.locked?'touchez une case quand ça arrive.':'touchez une case pour écrire ce qui va arriver, selon vous.';
+    const s=mine();
+    $('state').textContent=me.locked?s.c+' / 16 cases cochées':f+' / 16 cases remplies';
+    $('lock').hidden=me.locked; $('lock').disabled=f<CELLS;
+    $('unlock').hidden=!me.locked||s.c>0;
+    board();
+  }
+  function board(){
+    const m=mine(), all=[{...m,me:true},...Object.values(peers)].sort((a,b)=>b.p-a.p||b.l-a.l||a.n.localeCompare(b.n));
+    $('board').replaceChildren(...all.map(p=>{
+      const li=document.createElement('li'),w=document.createElement('div'),b=document.createElement('b'),s=document.createElement('small'),q=document.createElement('span');
+      if(p.me) li.className='me';
+      w.className='who'; b.textContent=p.n+(p.me?' (vous)':'');
+      s.textContent=p.r?p.c+(p.c>1?' cases, ':' case, ')+p.l+(p.l>1?' lignes':' ligne'):'prépare sa grille ('+p.f+' / 16)';
+      q.className='pts'; q.textContent=p.p;
+      w.append(b,s); li.append(w,q); return li;
+    }));
+  }
+  function tap(i){
+    if(!me.locked) return open(i);
+    const before=done().length; me.on[i]=!me.on[i];
+    save(); render(); post(1500);
+    if(done().length>before) toast('bingo ! + '+BONUS*(done().length-before)+' points');
+  }
+  $('lock').onclick=()=>{if(full()<CELLS)return;me.locked=true;save();render();post();toast("grille validée, c'est parti");scrollTo(0,0);};
+  $('unlock').onclick=()=>{if(me.on.some(Boolean))return;me.locked=false;save();render();post(1500);};
+
+  /* ── écriture d'une case ── */
+  function open(i){cur=i;$('editL').textContent='case '+(i+1)+' sur 16';$('txt').value=me.cells[i];count();if(!$('edit').open)$('edit').showModal();$('txt').focus();}
+  function keep(){const v=$('txt').value.replace(/\s+/g,' ').trim();if(v!==me.cells[cur]){me.cells[cur]=v;save();render();post(4000);}}
+  function count(){$('count').textContent=$('txt').value.length+' / 60';}
+  $('txt').oninput=count;
+  $('txt').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('editForm').requestSubmit();}};
+  $('editForm').onsubmit=e=>{
+    e.preventDefault(); keep();
+    for(let k=1;k<CELLS;k++){const j=(cur+k)%CELLS;if(!me.cells[j])return open(j);}
+    $('edit').close();
+  };
+  $('close').onclick=()=>$('edit').close();
+  $('edit').addEventListener('close',keep);
+
+  start();
+})();
+</script>
+</body>
+</html>
