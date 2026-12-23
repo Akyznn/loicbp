@@ -11,7 +11,8 @@
 <title>lbp — bingo de noël</title>
 <!-- Page cachée, temporaire (noël 2026). Pas d'analytics ici : l'adresse contient le code de la partie.
      Le contenu des cases reste dans le navigateur de chaque joueur (localStorage).
-     Seuls prénom, score, nombre de lignes et état de la grille passent par ntfy.sh. -->
+     Seuls prénom, score, nombre de lignes et état de la grille sont partagés, chiffrés avec le code
+     de la partie, via deux relais MQTT publics (l'un secourt l'autre). -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Piazzolla:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
@@ -109,17 +110,19 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
 </form></dialog>
 <div class="toast" id="toast" role="status"></div>
 
+<script src="/assets/mqtt.min.js"></script>
 <script>
 (function(){
   'use strict';
-  const RELAY='https://ntfy.sh/', N=4, CELLS=N*N, BONUS=3;
+  const RELAYS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'], N=4, CELLS=N*N, BONUS=3;
   const $=id=>document.getElementById(id);
   const LINES=[];
   for(let i=0;i<N;i++){LINES.push([0,1,2,3].map(k=>i*N+k));LINES.push([0,1,2,3].map(k=>k*N+i));}
   LINES.push([0,5,10,15],[3,6,9,12]);
 
   const clean=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,24);
-  let code=clean(location.hash.slice(1)), key, me, peers, es, cur=0, timer, retry, lastPost=0, toastT;
+  let code=clean(location.hash.slice(1)), key, me, peers, links, topic, secret, sent=0, cur=0, timer, late, toastT;
+  const second=/^[2-9]$/.test(new URLSearchParams(location.search).get('j')||'')?'-j'+new URLSearchParams(location.search).get('j'):'';   // ?j=2 : second joueur sur le même téléphone
 
   const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
   function save(){
@@ -138,10 +141,10 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
   /* ── démarrage ── */
   function start(){
     if(code.length<6) return showJoin();
-    key='lbp-bingo-'+code; me=load(key,null); peers=load(key+'-scores',{});
+    key='lbp-bingo-'+code+second; me=load(key,null); peers=load(key+'-scores',{});
     if(!me) return showJoin();
     $('join').hidden=true; $('game').hidden=false;
-    render(); listen(); post();
+    render(); listen();
   }
   function showJoin(){$('join').hidden=false;$('game').hidden=true;$('codeBox').hidden=code.length>=6;}
   $('joinForm').onsubmit=e=>{
@@ -151,46 +154,63 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
     if(code.length<6){toast('ce code est trop court : vérifiez le lien reçu');return;}
     if(!name) return;
     history.replaceState(null,'','#'+code);
-    key='lbp-bingo-'+code; peers={};
+    key='lbp-bingo-'+code+second; peers={};
     me=load(key,null)||{id:newId(),name,cells:Array(CELLS).fill(''),on:Array(CELLS).fill(false),locked:false};
     save(); start();
   };
   addEventListener('hashchange',()=>{if(clean(location.hash.slice(1))!==code)location.reload();});
 
   /* ── scores partagés : jamais le texte des cases ── */
-  function post(delay){
-    clearTimeout(timer);
-    timer=setTimeout(async()=>{
-      try{
-        const r=await fetch(RELAY+'lbp-bingo-'+code,{method:'POST',body:JSON.stringify(mine())});
-        if(!r.ok) throw 0;
-        lastPost=Date.now(); net(true);
-      }catch(e){ net(false); post(20000); }
-    },delay||0);
+  const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
+  const sha=t=>crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));
+  async function seal(o){
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const c=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},secret,new TextEncoder().encode(JSON.stringify(o))));
+    const out=new Uint8Array(12+c.length); out.set(iv); out.set(c,12); return btoa(String.fromCharCode(...out));
+  }
+  async function unseal(t){
+    const b=Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},secret,b.slice(12))));
   }
   function net(ok){$('net').textContent=ok?'à jour':'hors ligne, nouvel essai…';}
-  function listen(){
-    if(es) es.close(); clearTimeout(retry);
-    es=new EventSource(RELAY+'lbp-bingo-'+code+'/sse?since=12h');
-    es.onopen=()=>net(true);
-    es.onmessage=ev=>{
-      let d,m; try{m=JSON.parse(ev.data);d=JSON.parse(m.message);}catch(e){return;}
-      if(!d||typeof d.i!=='string'||!/^[0-9a-f]{12}$/.test(d.i)||d.i===me.id) return;
-      const num=(v,max)=>Math.max(0,Math.min(max,Math.floor(Number(v))||0));
-      const s={n:String(d.n||'?').slice(0,20),l:num(d.l,10),c:num(d.c,16),f:num(d.f,16),r:d.r?1:0,t:Number(m.time)||0};
-      s.p=s.c+s.l*BONUS;
-      const old=peers[d.i]; if(old&&old.t>s.t) return;
-      peers[d.i]=s; save(); board();
-      if(Date.now()/1000-s.t<60&&old&&s.l>old.l) toast(s.n+' fait bingo !');
-    };
-    es.onerror=()=>{net(false);if(es.readyState===2){clearTimeout(retry);retry=setTimeout(listen,20000);}};
+  // Chaque joueur a son propre canal « retenu » : le relais garde son dernier score pour ceux qui arrivent après.
+  function post(delay){clearTimeout(timer);timer=setTimeout(()=>send(links),delay||0);}
+  async function send(to){
+    if(!to) return;
+    const live=to.filter(c=>c.connected);
+    sent=Date.now(); clearTimeout(late); late=setTimeout(()=>net(false),8000);
+    if(!live.length) return;
+    const m=await seal({...mine(),t:sent});
+    live.forEach(c=>c.publish(topic+me.id,m,{qos:1,retain:true}));
+  }
+  async function listen(){
+    if(links) return; links=[];
+    topic='lbp-bingo/'+hex(await sha('canal '+code)).slice(0,32)+'/';
+    secret=await crypto.subtle.importKey('raw',await sha('clef '+code),'AES-GCM',false,['encrypt','decrypt']);
+    late=setTimeout(()=>net(false),8000);
+    links=RELAYS.map(u=>{
+      const c=mqtt.connect(u,{clientId:'lbp'+newId()+newId().slice(0,6),clean:true,keepalive:30,reconnectPeriod:4000,connectTimeout:10000});
+      c.on('connect',()=>c.subscribe(topic+'+',{qos:1},()=>send([c])));
+      c.on('message',(t,m)=>receive(m.toString()));
+      c.on('error',()=>{});
+      return c;
+    });
+  }
+  async function receive(raw){
+    let d; try{d=await unseal(raw);}catch(e){return;}
+    if(!d||typeof d.i!=='string'||!/^[0-9a-f]{12}$/.test(d.i)) return;
+    if(d.i===me.id){if(d.t>=sent){clearTimeout(late);net(true);}return;}      // notre score est bien revenu du relais
+    const num=(v,max)=>Math.max(0,Math.min(max,Math.floor(Number(v))||0));
+    const s={n:String(d.n||'?').slice(0,20),l:num(d.l,10),c:num(d.c,16),f:num(d.f,16),r:d.r?1:0,t:Number(d.t)||0};
+    s.p=s.c+s.l*BONUS;
+    const old=peers[d.i]; if(old&&old.t>=s.t) return;
+    peers[d.i]=s; save(); board();
+    if(old&&s.l>old.l&&Date.now()-s.t<60000) toast(s.n+' fait bingo !');
   }
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden||!me) return;
-    if(!es||es.readyState!==1) listen();
-    if(Date.now()-lastPost>36e5) post();
+    if(document.hidden||!links) return;
+    links.forEach(c=>{if(!c.connected)c.reconnect();}); post(1500);
   });
-  addEventListener('online',()=>{if(me&&es){listen();post();}});
 
   /* ── affichage ── */
   function render(){
