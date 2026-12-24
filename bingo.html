@@ -61,6 +61,12 @@ li small{display:block;font-size:13px}
 .pts{font-size:24px;line-height:1}
 li.me .pts{background:var(--blue);color:#fff;border-radius:4px;padding:3px 8px 5px}
 .rules{margin-top:18px;font-size:15px}
+.feed{margin-top:22px;padding:12px 14px 6px}
+.feed ul{list-style:none}
+#noFeed{padding-bottom:8px}
+#feed li{align-items:baseline;line-height:1.3}
+#feed time{flex:none;width:44px;font-size:13px}
+#feed .who{flex:1}
 dialog{width:min(460px,calc(100vw - 24px));margin:12vh auto auto;border:1px solid var(--line);border-radius:8px;padding:16px;background:var(--a);color:var(--ink)}
 dialog::backdrop{background:rgba(15,15,15,.35)}
 .row{display:flex;gap:8px;align-items:center;margin-top:12px}
@@ -99,6 +105,7 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
     <div id="grid" role="group" aria-label="votre grille"></div>
     <div class="bar"><p id="state"></p><button class="btn" id="lock">valider ma grille</button><button class="btn ghost" id="unlock">modifier ma grille</button></div>
     <p class="rules">1 point par case cochée, 3 points de bonus par ligne, colonne ou diagonale complète. votre grille est enregistrée sur ce téléphone : revenez toujours avec le même navigateur, hors navigation privée.</p>
+    <div class="card feed"><div class="head"><h2>le fil</h2></div><p id="noFeed">rien de coché pour l'instant.</p><ul id="feed"></ul></div>
     </div>
   </section>
 </main>
@@ -154,7 +161,7 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
   const done=()=>LINES.filter(l=>l.every(i=>me.on[i]));
   function mine(){
     const l=done().length,c=me.on.filter(Boolean).length;
-    return {i:me.id,n:me.name,p:c+l*BONUS,c,l,f:full(),r:me.locked?1:0,o:me.cells.filter((t,i)=>me.on[i])};
+    return {i:me.id,n:me.name,p:c+l*BONUS,c,l,f:full(),r:me.locked?1:0,o:me.cells.filter((t,i)=>me.on[i]),h:me.cells.map((t,i)=>me.at&&me.at[i]||0).filter((t,i)=>me.on[i])};
   }
 
   /* ── démarrage ── */
@@ -223,6 +230,10 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
     const s={n:String(d.n||'?').slice(0,20),l:num(d.l,10),c:num(d.c,16),f:num(d.f,16),r:d.r?1:0,t:Number(d.t)||0,o:(Array.isArray(d.o)?d.o:[]).slice(0,16).map(x=>String(x).slice(0,60))};
     s.p=s.c+s.l*BONUS;
     const old=peers[d.i]; if(old&&old.t>=s.t) return;
+    s.h=s.o.map((x,k)=>{      // heure de chaque case ; si le joueur a une ancienne version de la page, heure d'arrivée ici
+      if(Array.isArray(d.h)) return Number(d.h[k])||0;
+      const j=old&&old.o?old.o.indexOf(x):-1; return j>=0?(old.h||[])[j]||0:old?s.t:0;
+    });
     peers[d.i]=s; save(); board();
     if(old) tell(d.i,old,s);
   }
@@ -260,10 +271,20 @@ dialog::backdrop{background:rgba(15,15,15,.35)}
       q.className='pts'; q.textContent=p.p;
       w.append(b,s); li.append(w,q); return li;
     }));
+    feed();
+  }
+  function feed(){
+    const all=[mine(),...Object.values(peers)].flatMap(p=>(p.o||[]).map((x,k)=>({n:p.n,x,t:(p.h||[])[k]||0}))).sort((a,b)=>b.t-a.t);
+    $('noFeed').hidden=all.length>0;
+    $('feed').replaceChildren(...all.map(e=>{
+      const li=document.createElement('li'),t=document.createElement('time'),w=document.createElement('span'),b=document.createElement('b');
+      t.textContent=e.t?new Date(e.t).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'';
+      w.className='who'; b.textContent=e.n; w.append(b,' : '+e.x); li.append(t,w); return li;
+    }));
   }
   function tap(i){
     if(!me.locked) return open(i);
-    const before=done().length; me.on[i]=!me.on[i];
+    const before=done().length; me.on[i]=!me.on[i]; (me.at=me.at||Array(CELLS).fill(0))[i]=me.on[i]?Date.now():0;
     save(); render(); post(4000);   // 4 s pour rattraper une case touchée par erreur
     if(done().length>before) toast('bingo ! + '+BONUS*(done().length-before)+' points');
   }
